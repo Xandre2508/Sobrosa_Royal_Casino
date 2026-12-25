@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Painel Administrativo e Centro de Auditoria de Cibersegurança do Sobrosa Royal Casino.">
+    <title>Administração & SIEM — Sobrosa Royal Casino</title>
+
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" integrity="sha512-iecdLmaskl7CVkqkXNQ/ZH/XLlvWZOJyj7Yy7tcenmpD1ypASozpmT/E0iPtmFIB46ZmdtAc9eNBvH0H/ZpiBw==" crossorigin="anonymous" referrerpolicy="no-referrer">
+    <link rel="stylesheet" href="css/Estilos.css">
+</head>
+<body>
+
+    <main class="container account-shell">
+        <div id="adminAccessDenied" class="panel-card" style="display:none; text-align:center; padding:60px 24px;">
+            <i class="fa-solid fa-ban" style="font-size:3rem; color:#ef4444; margin-bottom:14px;"></i>
+            <h1 style="font-size:1.7rem; margin-bottom:8px;">Acesso Restrito (RBAC)</h1>
+            <p style="color:var(--text-gray); max-width:480px; margin:0 auto 20px auto;">
+                Este painel exige sessão autenticada com privilégios de Administrador. Todas as tentativas não autorizadas são registadas no SIEM de auditoria.
+            </p>
+            <a href="index.html" class="btn btn-outline">Voltar ao Início</a>
+        </div>
+
+        <div id="adminMainShell" style="display:none;">
+            <div class="account-header-card">
+                <div>
+                    <span class="status-pill pill-ok"><i class="fa-solid fa-shield-halved"></i> OPERAÇÕES & TESOURARIA</span>
+                    <h1 style="font-size:2rem; font-weight:900; margin-top:6px;">Centro de Comando Administrativo</h1>
+                </div>
+                <button type="button" class="btn btn-outline btn-sm" id="refreshAdminBtn">
+                    <i class="fa-solid fa-rotate"></i> Atualizar Dados
+                </button>
+            </div>
+
+            <div class="account-kpi-row">
+                <div class="kpi-card">
+                    <span class="kpi-label">Jogadores Registados</span>
+                    <span class="kpi-value" id="admTotalUsers">0</span>
+                </div>
+                <div class="kpi-card">
+                    <span class="kpi-label">Segurança Contas</span>
+                    <span class="kpi-value" style="font-size:1.15rem;" id="admVerifiedUsers">0</span>
+                </div>
+                <div class="kpi-card">
+                    <span class="kpi-label">Volume Depósitos Reais</span>
+                    <span class="kpi-value text-gold" id="admTotalDeposits">€ 0,00</span>
+                </div>
+                <div class="kpi-card">
+                    <span class="kpi-label">Receita Bruta (GGR Real)</span>
+                    <span class="kpi-value" style="color:#4ade80;" id="admHouseGgr">€ 0,00</span>
+                </div>
+            </div>
+
+            <div class="panel-card" style="margin-bottom:24px;">
+                <h3><i class="fa-solid fa-money-bill-transfer text-gold"></i> Levantamentos SEPA Pendentes de Aprovação</h3>
+                <div class="data-table-wrap">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>Data</th>
+                                <th>Titular / Email</th>
+                                <th>IBAN</th>
+                                <th>Valor</th>
+                                <th>KYC</th>
+                                <th>Ação</th>
+                            </tr>
+                        </thead>
+                        <tbody id="admPendingWithdrawalsBody"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="panel-grid-2">
+                <div class="panel-card">
+                    <h3><i class="fa-solid fa-users text-primary"></i> Utilizadores Recentes</h3>
+                    <div class="data-table-wrap">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Nome</th>
+                                    <th>Email</th>
+                                    <th>VIP</th>
+                                    <th>Email</th>
+                                    <th>2FA</th>
+                                    <th>Saldo Real</th>
+                                </tr>
+                            </thead>
+                            <tbody id="admUsersTableBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="panel-card">
+                    <h3><i class="fa-solid fa-terminal text-gold"></i> SIEM — Registos de Cibersegurança</h3>
+                    <div class="data-table-wrap">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Data</th>
+                                    <th>Nível</th>
+                                    <th>Evento</th>
+                                    <th>Utilizador</th>
+                                    <th>IP</th>
+                                </tr>
+                            </thead>
+                            <tbody id="admAuditLogsBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script src="js/api.js"></script>
+    <script src="js/ui.js"></script>
+    <script src="js/auth.js"></script>
+    <script src="js/admin-page.js"></script>
+</body>
+</html>

@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Jogue Roleta Royal Europeia (0-36) Provably Fair no Sobrosa Royal Casino.">
+    <title>Roleta Royal — Sobrosa Royal Casino</title>
+
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" integrity="sha512-iecdLmaskl7CVkqkXNQ/ZH/XLlvWZOJyj7Yy7tcenmpD1ypASozpmT/E0iPtmFIB46ZmdtAc9eNBvH0H/ZpiBw==" crossorigin="anonymous" referrerpolicy="no-referrer">
+    <link rel="stylesheet" href="css/Estilos.css">
+</head>
+<body>
+
+    <header class="game-topbar">
+        <div class="container nav-content">
+            <a href="index.html" class="logo">
+                <img src="./Imagens-Casino/SobrosaRoyalCasino.png" class="logo-img" alt="Sobrosa Logo">
+                <div class="logo-text">
+                    <h1>SOBROSA ROYAL</h1>
+                    <span>Roleta • Europeia</span>
+                </div>
+            </a>
+            <div class="nav-actions">
+                <button type="button" class="btn btn-outline btn-sm" id="gameWalletToggle">
+                    <span id="gameWalletLabel" class="wallet-badge pill-ok">SALDO</span>
+                    <span class="text-gold" style="font-weight:800;">€ <span id="userBalance">---</span></span>
+                </button>
+                <button type="button" class="btn btn-gold-sm" id="gameDepositBtn">
+                    <i class="fa-solid fa-plus"></i> Depositar
+                </button>
+                <a href="Jogos.html" class="btn btn-outline btn-sm"><i class="fa-solid fa-arrow-left"></i> Lobby</a>
+            </div>
+        </div>
+    </header>
+
+    <main class="container" style="padding: 36px 20px;">
+        <div class="roulette-layout">
+            <div class="roulette-wheel-box">
+                <h1 style="font-size:1.35rem; margin-bottom:14px;"><i class="fa-solid fa-dharmachakra text-gold"></i> Roleta Royal</h1>
+                <div id="wheelResultCircle" class="wheel-result-circle wheel-green">0</div>
+
+                <p style="font-size:0.82rem; color:var(--text-gray);">Selecione o valor da ficha:</p>
+                <div class="chip-selector-row">
+                    <button type="button" class="chip-btn" data-chip-val="1">€1</button>
+                    <button type="button" class="chip-btn active" data-chip-val="5">€5</button>
+                    <button type="button" class="chip-btn" data-chip-val="25">€25</button>
+                    <button type="button" class="chip-btn" data-chip-val="100">€100</button>
+                </div>
+
+                <div style="margin:14px 0; font-size:0.92rem;">
+                    Total na Mesa: <strong id="rouletteTotalBet" class="text-gold">€0.00</strong>
+                </div>
+
+                <div style="display:grid; gap:10px;">
+                    <button type="button" id="spinRouletteBtn" class="btn btn-primary" style="justify-content:center; width:100%;">
+                        <i class="fa-solid fa-play"></i> GIRAR ROLETA
+                    </button>
+                    <button type="button" id="clearRouletteBtn" class="btn btn-outline btn-sm" style="justify-content:center; width:100%;">
+                        Limpar Mesa
+                    </button>
+                </div>
+            </div>
+
+            <div id="rouletteBettingArea">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-wrap:wrap; gap:10px;">
+                    <span style="font-size:0.86rem; color:var(--text-gray);">Clique nos números (36x) ou apostas externas (2x e 3x) para colocar fichas:</span>
+                    <div id="rouletteRecentBar" style="display:flex; gap:6px; flex-wrap:wrap;"></div>
+                </div>
+
+                <div class="roulette-numbers-grid" id="rouletteNumbersGrid"></div>
+
+                <div class="rl-outside-grid">
+                    <div class="rl-outside-btn" data-bet-key="dozen1" data-bet-type="dozen1">1ª Dúzia (1–12) • 3x</div>
+                    <div class="rl-outside-btn" data-bet-key="dozen2" data-bet-type="dozen2">2ª Dúzia (13–24) • 3x</div>
+                    <div class="rl-outside-btn" data-bet-key="dozen3" data-bet-type="dozen3">3ª Dúzia (25–36) • 3x</div>
+                </div>
+
+                <div class="rl-outside-6">
+                    <div class="rl-outside-btn" data-bet-key="low" data-bet-type="low">1 a 18 (2x)</div>
+                    <div class="rl-outside-btn" data-bet-key="even" data-bet-type="even">PAR (2x)</div>
+                    <div class="rl-outside-btn" data-bet-key="red" data-bet-type="red" style="background:#991b1b;">VERMELHO (2x)</div>
+                    <div class="rl-outside-btn" data-bet-key="black" data-bet-type="black" style="background:#020617;">PRETO (2x)</div>
+                    <div class="rl-outside-btn" data-bet-key="odd" data-bet-type="odd">ÍMPAR (2x)</div>
+                    <div class="rl-outside-btn" data-bet-key="high" data-bet-type="high">19 a 36 (2x)</div>
+                </div>
+
+                <p id="rouletteMessage" style="margin-top:16px; font-weight:700; min-height:24px; color:#9ca3af;">
+                    Coloque as suas fichas na mesa europeia!
+                </p>
+            </div>
+        </div>
+
+        <div class="pf-footer-bar">
+            <span><i class="fa-solid fa-shield-halved text-gold"></i> <strong>Provably Fair (HMAC-SHA256)</strong> — Hash Semente Servidor: <code id="pfHashText">---</code></span>
+            <span>Nonce Atual: <code id="pfNonceText">0</code> • <a href="InformacoesJogador.html" class="text-primary">Auditar Sementes</a></span>
+        </div>
+    </main>
+
+    <script src="js/api.js"></script>
+    <script src="js/ui.js"></script>
+    <script src="js/auth.js"></script>
+    <script src="js/roulette-game.js"></script>
+</body>
+</html>

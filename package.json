@@ -1,0 +1,24 @@
+{
+  "name": "sobrosa-royal-casino",
+  "version": "1.0.0",
+  "description": "Sobrosa Royal Casino - Plataforma server-authoritative com 2FA, verificação de email, Provably Fair e gateway de pagamentos Stripe",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node --no-warnings server/index.js",
+    "dev": "node --no-warnings --watch server/index.js",
+    "test": "node --no-warnings --test tests/security-and-casino.test.js"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "dependencies": {
+    "cookie-parser": "^1.4.7",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "express-rate-limit": "^7.5.0",
+    "helmet": "^8.0.0",
+    "nodemailer": "^11.2.0",
+    "qrcode": "^1.5.4",
+    "stripe": "^17.5.0"
+  }
+}

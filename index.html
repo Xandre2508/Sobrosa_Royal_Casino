@@ -3,157 +3,161 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Sobrosa Royal Casino - Versão Alpha</title>
-    
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700;900&display=swap" rel="stylesheet">
+    <meta name="description" content="Sobrosa Royal Casino — Plataforma oficial com Slots, Roleta Europeia, Minas Terrestres e Space Crash Provably Fair, pagamentos seguros e proteção 2FA.">
+    <title>Sobrosa Royal Casino — Jogos Provably Fair & Pagamentos Seguros</title>
+
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" integrity="sha512-iecdLmaskl7CVkqkXNQ/ZH/XLlvWZOJyj7Yy7tcenmpD1ypASozpmT/E0iPtmFIB46ZmdtAc9eNBvH0H/ZpiBw==" crossorigin="anonymous" referrerpolicy="no-referrer">
     <link rel="stylesheet" href="css/Estilos.css">
 </head>
 <body>
 
     <header class="hero">
         <div class="hero-bg">
-            <img src="./Imagens-Casino/casinobackground.png" alt="Fundo do Casino">
+            <img src="./Imagens-Casino/casinobackground.png" alt="Fundo Sobrosa Royal Casino">
             <div class="hero-overlay"></div>
             <div class="hero-gradient"></div>
         </div>
 
         <div class="container hero-grid">
             <div class="hero-content">
-                <span class="hero-tag"><i class="fa-solid fa-gem"></i> Onde a sorte nunca acaba</span>
-                
+                <span class="hero-tag"><i class="fa-solid fa-shield-halved"></i> Provably Fair • 2FA • Pagamentos Seguros</span>
+
                 <h1 class="hero-title">
                     Bem-vindo ao <br>
-                    <span class="text-gradient">Sobrosa Royal </span>
+                    <span class="text-gradient">Sobrosa Royal</span>
                 </h1>
-                
+
                 <p class="hero-desc">
-                    Junta-te ao Sobrosa Royal Casino e ganha <strong>liberdade financeira</strong> hoje mesmo! O destino premium para Slots, Poker e Roleta ao vivo.
+                    Experiência premium de casino com RNG criptográfico verificável (HMAC-SHA256), depósitos imediatos por MB WAY, Multibanco e Cartão, e levantamentos SEPA protegidos por autenticação de 2 fatores.
                 </p>
-                
-                <div style="display: flex; gap: 15px; flex-wrap: wrap; justify-content: inherit;">
+
+                <div style="display: flex; gap: 12px; flex-wrap: wrap;">
                     <div class="search-box">
                         <i class="fa-solid fa-magnifying-glass"></i>
-                        <input type="text" placeholder="Procurar jogos, slots...">
+                        <input type="text" id="gamesSearchInput" placeholder="Procurar Slots, Roleta, Minas, Crash...">
                     </div>
-                    <button class="btn btn-primary">
+                    <button type="button" class="btn btn-primary" id="exploreGamesBtn">
                         Explorar Jogos <i class="fa-solid fa-play"></i>
                     </button>
                 </div>
 
                 <div class="hero-stats">
                     <div>
-                        <span class="stat-label">Jogadores Online</span>
-                        <span class="stat-value" style="color: #4ade80">
-                            <i class="fa-solid fa-circle" style="font-size: 8px; vertical-align: middle;"></i> 1,398
+                        <span class="stat-label">Segurança & RNG</span>
+                        <span class="stat-value" style="color: #4ade80;">
+                            <i class="fa-solid fa-lock" style="font-size: 0.9rem;"></i> HMAC-SHA256
                         </span>
                     </div>
                     <div>
-                        <span class="stat-label">Prémio em Destaque</span>
-                        <span class="stat-value text-gold">€12,400,837 €</span>
+                        <span class="stat-label">Pagamentos Integrados</span>
+                        <span class="stat-value text-gold">MB WAY • Multibanco • Visa</span>
                     </div>
                 </div>
             </div>
 
             <div class="hero-card">
                 <div class="promo-card">
-                    <span class="promo-badge">Oferta do Mês</span>
-                    <h3 style="font-size: 1.5rem; font-weight: 700; margin-bottom: 10px;">Bónus de Boas-vindas</h3>
-                    <p style="color: #9ca3af; font-size: 0.9rem; margin-bottom: 20px;">Rotação grátis e bónus progressivo no teu primeiro depósito.</p>
-                    
-                    <div style="background: rgba(0,0,0,0.4); padding: 15px; border-radius: 8px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+                    <span class="promo-badge">Oferta de Depósito</span>
+                    <h3 style="font-size: 1.45rem; font-weight: 700; margin-bottom: 10px;">Mega Pack Inicial</h3>
+                    <p style="color: #9ca3af; font-size: 0.9rem; margin-bottom: 20px;">
+                        Deposite a partir de €20 com o código <strong>MEGA500</strong> e receba 150% extra até €500.
+                    </p>
+
+                    <div style="background: rgba(0,0,0,0.45); padding: 15px; border-radius: 8px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
                         <div>
-                            <span style="display: block; font-size: 0.75rem; color: #9ca3af;">Bónus Atual</span>
-                            <span class="text-primary" style="font-size: 1.2rem; font-weight: 800;">150% Extra</span>
+                            <span style="display: block; font-size: 0.75rem; color: #9ca3af;">Bónus de Boas-vindas</span>
+                            <span class="text-primary" style="font-size: 1.2rem; font-weight: 800;">150% Extra até €500</span>
                         </div>
                         <i class="fa-solid fa-coins text-gold" style="font-size: 2rem;"></i>
                     </div>
-                    
-                    <button class="btn btn-outline" style="width: 100%; justify-content: center;">Reivindicar Oferta</button>
+
+                    <button type="button" class="btn btn-gradient" data-open-deposit="MEGA500" style="width: 100%; justify-content: center;">
+                        Reivindicar Oferta
+                    </button>
                 </div>
             </div>
         </div>
     </header>
 
-    <section class="section">
+    <section class="section" id="popularGamesSection">
         <div class="container">
             <div class="section-header">
                 <div>
-                    <h2 style="font-size: 2rem; font-weight: 700;">Jogos Populares</h2>
-                    <p style="color: var(--text-gray);">Os favoritos do Sobrosa Royal!</p>
+                    <h2 style="font-size: 2rem; font-weight: 700;">Jogos Oficiais</h2>
+                    <p style="color: var(--text-gray);">Todos os jogos operam no servidor com auditoria Provably Fair.</p>
                 </div>
+                <a href="Jogos.html" class="btn btn-outline btn-sm">Ver Catálogo Completo</a>
             </div>
 
             <div class="games-grid">
-                <div class="game-card">
-                    <div class="card-visual">
-                        <img src="Imagens-Casino/SlotsPedro.png" alt="Imagem Slots" style="margin-inline-start: 76px; width:295px;">
-                        <div class="card-overlay"></div>
+                <div class="game-card" data-game-title="Golden Slots Royal" data-game-category="slots">
+                    <div class="card-visual bg-slots">
+                        <img src="Imagens-Casino/SlotsPedro.png" alt="Golden Slots" style="position:absolute; width:100%; height:100%; object-fit:cover; opacity:0.35;">
                         <div style="z-index: 2; text-align: center;">
-                            <i class="fa-solid fa-slot-machine text-primary" style="font-size: 2.5rem; margin-bottom: 10px; text-shadow: 0 2px 4px rgba(0,0,0,0.8);"></i>
-                            <h3 style="font-size: 1.5rem; font-weight: 700; text-shadow: 0 2px 4px rgba(0,0,0,0.8);">Slots</h3>
+                            <i class="fa-solid fa-crown text-gold" style="font-size: 2.5rem; margin-bottom: 8px;"></i>
+                            <h3 style="font-size: 1.4rem; font-weight: 800;">Slots 3x3</h3>
                         </div>
                     </div>
                     <div class="card-content">
-                        <h3>Golden Slots</h3>
-                        <p>Faz a tua aposta, clica em jogar e ganha a chance de mudar de vida.</p>
+                        <h3>GOLDEN SLOTS</h3>
+                        <p>5 linhas de pagamento reais com multiplicadores até 25x por linha.</p>
                         <div class="card-footer">
-                            <span class="tag">Alta Volatilidade</span>
-                            <a href="#" class="link-play btn-jogar btn-outline">Jogar</a>
+                            <span class="tag">RTP 96.2%</span>
+                            <a href="Slots.html" class="link-play btn-jogar btn-outline">Jogar</a>
                         </div>
                     </div>
                 </div>
 
-                <div class="game-card">
+                <div class="game-card" data-game-title="Roleta Royal Europeia" data-game-category="table">
                     <div class="card-visual bg-roulette">
-                        <img src="Imagens-Casino/SlotsPedro.png" alt="Imagem Slots" style="margin-inline-start: 76px; width:295px;">
-                        <div style="z-index: 1; text-align: center;">
-                            <i class="fa-solid fa-dharmachakra" style="font-size: 2.5rem; color: #818cf8; margin-bottom: 10px;"></i>
-                            <h3 style="font-size: 1.5rem; font-weight: 700;">Roleta</h3>
+                        <img src="Imagens-Casino/SlotsPedro.png" alt="Roleta Royal" style="position:absolute; width:100%; height:100%; object-fit:cover; opacity:0.25;">
+                        <div style="z-index: 2; text-align: center;">
+                            <i class="fa-solid fa-dharmachakra" style="font-size: 2.5rem; color: #93c5fd; margin-bottom: 8px;"></i>
+                            <h3 style="font-size: 1.4rem; font-weight: 800;">Roleta 0–36</h3>
                         </div>
                     </div>
                     <div class="card-content">
                         <h3>ROLETA ROYAL</h3>
-                        <p>Aposte em uma cor e multiplique a aposta jogada!</p>
+                        <p>Roleta Europeia de um zero: aposte em plenos (36x), cores, dúzias e pares.</p>
                         <div class="card-footer">
-                            <span class="tag">Ao Vivo</span>
-                            <a href="#" class="link-play btn-jogar btn-outline">Jogar</a>
+                            <span class="tag">RTP 97.3%</span>
+                            <a href="Roleta.html" class="link-play btn-jogar btn-outline">Jogar</a>
                         </div>
                     </div>
                 </div>
 
-                <div class="game-card">
+                <div class="game-card" data-game-title="Minas Terrestres Mines" data-game-category="originals">
                     <div class="card-visual bg-cards">
-                        <img src="Imagens-Casino/LogominaTerrestre.png" alt="Imagem Slots" style="margin-inline-start: 100px; width:295px;">
-                        <div style="z-index: 1; text-align: center;">
-                            <i class="fa-solid fa-cards" style="font-size: 2.5rem; color: #22d3ee; margin-bottom: 10px;"></i>
-                            <h3 style="font-size: 1.5rem; font-weight: 700;">Blackjack</h3>
+                        <img src="Imagens-Casino/LogominaTerrestre.png" alt="Minas Terrestres" style="position:absolute; width:100%; height:100%; object-fit:cover; opacity:0.35;">
+                        <div style="z-index: 2; text-align: center;">
+                            <i class="fa-solid fa-bomb" style="font-size: 2.5rem; color: #38bdf8; margin-bottom: 8px;"></i>
+                            <h3 style="font-size: 1.4rem; font-weight: 800;">Minas</h3>
                         </div>
                     </div>
                     <div class="card-content">
                         <h3>MINAS TERRESTRES</h3>
-                        <p>Acerta no maximo de locais seguros sem explodir!</p>
+                        <p>Descubra as gemas escondidas nas grelhas 3x3, 5x5 ou 7x7 e levante quando quiser!</p>
                         <div class="card-footer">
-                            <span class="tag">Minas</span>
+                            <span class="tag">RTP 99.0%</span>
                             <a href="MinasTerrestres.html" class="link-play btn-jogar btn-outline">Jogar</a>
                         </div>
                     </div>
                 </div>
 
-                <div class="game-card">
+                <div class="game-card" data-game-title="Space Crash Multiplicador" data-game-category="originals">
                     <div class="card-visual bg-poker">
-                        <img src="Imagens-Casino/LogoSpaceCrash.png" alt="Imagem Slots" style="margin-inline-start: 76px; width:295px;">
-                        <div style="z-index: 1; text-align: center;">
-                            <i class="fa-solid fa-spade text-gold" style="font-size: 2.5rem; margin-bottom: 10px;"></i>
-                            <h3 style="font-size: 1.5rem; font-weight: 700;">Crash Game Beta</h3>
+                        <img src="Imagens-Casino/LogoSpaceCrash.png" alt="Space Crash" style="position:absolute; width:100%; height:100%; object-fit:cover; opacity:0.35;">
+                        <div style="z-index: 2; text-align: center;">
+                            <i class="fa-solid fa-rocket text-gold" style="font-size: 2.5rem; margin-bottom: 8px;"></i>
+                            <h3 style="font-size: 1.4rem; font-weight: 800;">Space Crash</h3>
                         </div>
                     </div>
                     <div class="card-content">
-                        <h3>SPACE CRASH <i class="fa-solid fa-rocket"></i> (Beta)</h3>
-                        <p>Multiplicador espacial. Retira antes de explodir!</p> 
+                        <h3>SPACE CRASH <i class="fa-solid fa-rocket text-primary"></i></h3>
+                        <p>Multiplicador espacial em tempo real. Retire os ganhos antes da explosão!</p>
                         <div class="card-footer">
-                            <span class="tag">Novo</span>
-                            <a href="Crashgame.html" class="link-play btn-jogar btn-outline" >Jogar</a>
+                            <span class="tag">RTP 97.0%</span>
+                            <a href="Crashgame.html" class="link-play btn-jogar btn-outline">Jogar</a>
                         </div>
                     </div>
                 </div>
@@ -161,8 +165,9 @@
         </div>
     </section>
 
+    <script src="js/api.js"></script>
     <script src="js/ui.js"></script>
-    <script type="module" src="js/auth.js"></script>
-
+    <script src="js/auth.js"></script>
+    <script src="js/home-games.js"></script>
 </body>
 </html>

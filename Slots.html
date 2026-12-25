@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Jogue Golden Slots 3x3 Provably Fair no Sobrosa Royal Casino.">
+    <title>Golden Slots — Sobrosa Royal Casino</title>
+
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" integrity="sha512-iecdLmaskl7CVkqkXNQ/ZH/XLlvWZOJyj7Yy7tcenmpD1ypASozpmT/E0iPtmFIB46ZmdtAc9eNBvH0H/ZpiBw==" crossorigin="anonymous" referrerpolicy="no-referrer">
+    <link rel="stylesheet" href="css/Estilos.css">
+</head>
+<body>
+
+    <header class="game-topbar">
+        <div class="container nav-content">
+            <a href="index.html" class="logo">
+                <img src="./Imagens-Casino/SobrosaRoyalCasino.png" class="logo-img" alt="Sobrosa Logo">
+                <div class="logo-text">
+                    <h1>SOBROSA ROYAL</h1>
+                    <span>Golden • Slots</span>
+                </div>
+            </a>
+            <div class="nav-actions">
+                <button type="button" class="btn btn-outline btn-sm" id="gameWalletToggle">
+                    <span id="gameWalletLabel" class="wallet-badge pill-ok">SALDO</span>
+                    <span class="text-gold" style="font-weight:800;">€ <span id="userBalance">---</span></span>
+                </button>
+                <button type="button" class="btn btn-gold-sm" id="gameDepositBtn">
+                    <i class="fa-solid fa-plus"></i> Depositar
+                </button>
+                <a href="Jogos.html" class="btn btn-outline btn-sm"><i class="fa-solid fa-arrow-left"></i> Lobby</a>
+            </div>
+        </div>
+    </header>
+
+    <main class="container" style="padding: 36px 20px;">
+        <div class="slots-machine-wrap">
+            <div style="display:flex; flex-direction:column; gap:16px;">
+                <h1 style="font-size:1.5rem;"><i class="fa-solid fa-crown text-gold"></i> Golden Slots 3x3</h1>
+                <p style="color:var(--text-gray); font-size:0.86rem;">
+                    5 Linhas ativas (3 horizontais + 2 diagonais). Prémios acumuláveis em múltiplas linhas!
+                </p>
+
+                <div class="form-group" style="margin-bottom:4px;">
+                    <label for="slotsBetInput">Aposta Total por Rotação (€)</label>
+                    <input type="number" id="slotsBetInput" value="5.00" min="1" max="1000" step="1">
+                </div>
+
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+                    <button type="button" class="btn btn-outline btn-sm" style="justify-content:center;" data-slot-bet-mult="0.5">1/2</button>
+                    <button type="button" class="btn btn-outline btn-sm" style="justify-content:center;" data-slot-bet-mult="2">2x</button>
+                </div>
+
+                <div style="background:rgba(0,0,0,0.35); border-radius:10px; padding:12px; font-size:0.8rem;">
+                    <strong style="color:var(--gold); display:block; margin-bottom:6px;">Tabela de Prémios (3 Símbolos)</strong>
+                    <div style="display:grid; grid-template-columns:1fr auto; gap:4px; color:#cbd5e1;">
+                        <span>💎 Diamante Real</span><strong>25x</strong>
+                        <span>👑 Coroa Sobrosa</span><strong>12x</strong>
+                        <span>7️⃣ Sete Dourado</span><strong>8x</strong>
+                        <span>🪙 Lingote Ouro</span><strong>5x</strong>
+                        <span>🔔 Sino Real</span><strong>3x</strong>
+                        <span>❤️ Rubi (2 no centro = 0.5x)</span><strong>2x</strong>
+                    </div>
+                </div>
+
+                <button type="button" id="spinSlotsBtn" class="btn btn-primary" style="width:100%; justify-content:center; padding:15px; font-size:1.05rem;">
+                    <i class="fa-solid fa-rotate"></i> GIRAR ROLOS
+                </button>
+            </div>
+
+            <div class="slots-reels-stage">
+                <div class="slots-grid-3x3" id="slotsGrid"></div>
+                <p id="slotsResultMsg" style="margin-top:20px; font-weight:700; font-size:1rem; text-align:center; min-height:24px; color:#9ca3af;">
+                    Clique em GIRAR ROLOS para começar!
+                </p>
+            </div>
+        </div>
+
+        <div class="pf-footer-bar">
+            <span><i class="fa-solid fa-shield-halved text-gold"></i> <strong>Provably Fair (HMAC-SHA256)</strong> — Hash Semente Servidor: <code id="pfHashText">---</code></span>
+            <span>Nonce Atual: <code id="pfNonceText">0</code> • <a href="InformacoesJogador.html" class="text-primary">Auditar Sementes</a></span>
+        </div>
+    </main>
+
+    <script src="js/api.js"></script>
+    <script src="js/ui.js"></script>
+    <script src="js/auth.js"></script>
+    <script src="js/slots-game.js"></script>
+</body>
+</html>

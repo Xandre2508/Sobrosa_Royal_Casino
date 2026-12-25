@@ -1,107 +1,506 @@
-import { auth, db } from './config.js';
-import { createUserWithEmailAndPassword, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
-import { doc, setDoc, getDoc } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+// Controlador de Autenticação, Verificação de Email, 2FA e Caixa (100% Server-Authoritative, Zero XSS)
+(function () {
+    'use strict';
 
-// --- Janelas ---
-window.toggleLogin = function() {
-    const overlay = document.getElementById('loginOverlay');
-    if(overlay) overlay.classList.toggle('active');
-    document.getElementById('registerOverlay')?.classList.remove('active');
-}
-window.toggleRegister = function() {
-    const overlay = document.getElementById('registerOverlay');
-    if(overlay) overlay.classList.toggle('active');
-    document.getElementById('loginOverlay')?.classList.remove('active');
-}
+    let active2faChallengeToken = null;
+    let active2faMethod = 'totp';
+    let pendingSandboxOrderUid = null;
 
-window.addEventListener('click', (e) => {
-    if(e.target.id === 'loginOverlay') window.toggleLogin();
-    if(e.target.id === 'registerOverlay') window.toggleRegister();
-});
-
-// --- Lógica de Auth ---
-document.addEventListener('DOMContentLoaded', () => {
-    // Login
-    const loginForm = document.getElementById('loginForm');
-    if(loginForm) {
-        loginForm.addEventListener('submit', async (e) => {
-            e.preventDefault();
-            try {
-                await signInWithEmailAndPassword(auth, document.getElementById('email').value, document.getElementById('password').value);
-                // O onAuthStateChanged tratará do resto
-                window.toggleLogin();
-            } catch(err) { alert("Erro: " + err.message); }
+    function openOverlay(id) {
+        document.querySelectorAll('.overlay.active').forEach((el) => {
+            el.classList.remove('active');
+            el.setAttribute('aria-hidden', 'true');
         });
+        const target = document.getElementById(id);
+        if (target) {
+            target.classList.add('active');
+            target.setAttribute('aria-hidden', 'false');
+        }
     }
 
-    // Registo
-    const regForm = document.getElementById('registerForm');
-    if(regForm) {
-        regForm.addEventListener('submit', async (e) => {
-            e.preventDefault();
-            const nome = document.getElementById('reg-name').value;
-            const email = document.getElementById('reg-email').value;
-            const pass = document.getElementById('reg-password').value;
-
-            try {
-                const cred = await createUserWithEmailAndPassword(auth, email, pass);
-                await setDoc(doc(db, "users", cred.user.uid), {
-                    nome: nome, email: email, saldo: 1000.00, criadoEm: new Date().toISOString()
-                });
-                // Salvar nome imediatamente para evitar delay
-                localStorage.setItem('userDisplayName', nome);
-                window.location.reload(); 
-            } catch(err) { alert("Erro ao registar: " + err.message); }
-        });
+    function closeOverlay(id) {
+        const target = document.getElementById(id);
+        if (target) {
+            target.classList.remove('active');
+            target.setAttribute('aria-hidden', 'true');
+        }
     }
-    
-    // Ativar botão de Logout se ele existir (criado pelo UI.js)
-    const logoutBtn = document.getElementById('logoutBtn');
-    if(logoutBtn) {
-        logoutBtn.addEventListener('click', async () => {
-            await signOut(auth);
-            localStorage.removeItem('userDisplayName'); // Limpa a cache
-            window.location.reload(); // Recarrega para atualizar UI
-        });
-    }
-});
 
-// --- Monitorizar Estado (Source of Truth) ---
-onAuthStateChanged(auth, async (user) => {
-    const navBlock = document.getElementById('navActionsBlock');
-    
-    if (user) {
-        // Se o Firebase confirmar que está logado
-        // Buscamos o nome apenas se não estiver na cache ou para garantir atualização
-        if (!localStorage.getItem('userDisplayName')) {
-            try {
-                const snap = await getDoc(doc(db, "users", user.uid));
-                if(snap.exists()) {
-                    const nome = snap.data().nome;
-                    localStorage.setItem('userDisplayName', nome);
-                    // Atualiza visualmente se necessário
-                    if(navBlock) {
-                        navBlock.innerHTML = `
-                            <div class="user-display" style="margin-right: 15px; color: white; font-weight: bold;">
-                               <button class="btn btn-outline fa-solid fa-user"  style="border-color: #white; color: #white;"><a href="InformacoesJogador.html">${nome}</a></button>
-                            </div>
-                            <button class="btn btn-outline" id="logoutBtn" style="border-color: #ef4444; color: #ef4444;">SAIR</button>
-                        `;
-                        // Re-anexar evento de logout
-                        document.getElementById('logoutBtn').addEventListener('click', async () => {
-                            await signOut(auth);
-                            localStorage.removeItem('userDisplayName');
-                            window.location.reload();
-                        });
+    window.SobrosaModals = {
+        openOverlay,
+        closeOverlay,
+        openLogin: () => openOverlay('loginOverlay'),
+        openRegister: () => openOverlay('registerOverlay'),
+        openVerifyEmail: () => openOverlay('verifyEmailOverlay'),
+        openDeposit: (preselectedPromo = '') => {
+            const { state } = window.SobrosaAPI;
+            if (!state.authenticated) {
+                window.SobrosaAPI.showToast('Inicie sessão ou crie conta para efetuar um depósito.', 'info');
+                return openOverlay('loginOverlay');
+            }
+            if (!state.user.emailVerified) {
+                window.SobrosaAPI.showToast('Verifique primeiro o seu email para desbloquear depósitos.', 'error');
+                return openOverlay('verifyEmailOverlay');
+            }
+            const promoSel = document.getElementById('depositPromoSelect');
+            if (promoSel && preselectedPromo) {
+                promoSel.value = preselectedPromo;
+            }
+            const sbxBox = document.getElementById('sandboxConfirmBox');
+            if (sbxBox) {
+                sbxBox.style.display = 'none';
+                sbxBox.innerHTML = '';
+            }
+            const submitBtn = document.getElementById('depositSubmitBtn');
+            if (submitBtn) submitBtn.style.display = 'inline-flex';
+            pendingSandboxOrderUid = null;
+
+            const sub = document.getElementById('depositModeSubtitle');
+            if (sub) {
+                sub.textContent = state.paymentMode === 'stripe'
+                    ? 'Checkout Oficial Stripe ativo (Cartão, MB WAY e Multibanco com encriptação PCI-DSS).'
+                    : 'Ambiente de Homologação Seguro (Sandbox ativo — simule Cartão, MB WAY ou Multibanco instantaneamente).';
+            }
+            openOverlay('depositOverlay');
+        }
+    };
+
+    function renderNavbarState(state) {
+        const navBlock = document.getElementById('navActionsBlock');
+        const adminLink = document.getElementById('navAdminLink');
+        const bannerSlot = document.getElementById('securityBannerSlot');
+
+        if (adminLink) {
+            adminLink.style.display = state.authenticated && state.user?.role === 'admin' ? 'inline-flex' : 'none';
+        }
+
+        if (!navBlock) return;
+
+        if (!state.authenticated || !state.user) {
+            navBlock.innerHTML = `
+                <button type="button" class="btn btn-outline" data-open-overlay="loginOverlay">ENTRAR</button>
+                <button type="button" class="btn btn-gradient" data-open-overlay="registerOverlay">REGISTAR</button>
+            `;
+            if (bannerSlot) bannerSlot.innerHTML = '';
+            return;
+        }
+
+        const u = state.user;
+        const isDemo = state.wallet === 'demo';
+        const shownBalance = isDemo
+            ? window.SobrosaAPI.formatEurFromCents(u.demoBalanceCents)
+            : window.SobrosaAPI.formatEurFromCents(u.balanceCents);
+
+        navBlock.innerHTML = `
+            <div class="wallet-pill-group" title="Alternar entre Carteira Real e Modo Demo">
+                <button type="button" class="wallet-mode-btn ${!isDemo ? 'active-real' : 'active-demo'}" id="navWalletToggleBtn">
+                    <span class="wallet-badge">${isDemo ? 'DEMO' : 'REAL'}</span>
+                    <span class="wallet-amount">€ <strong id="navBalanceValue"></strong></span>
+                </button>
+                <button type="button" class="btn btn-gold-sm" id="navDepositBtn">
+                    <i class="fa-solid fa-plus"></i> Depositar
+                </button>
+            </div>
+            <a href="InformacoesJogador.html" class="btn btn-outline nav-profile-btn" id="navProfileLink">
+                <i class="fa-solid fa-user-shield text-gold"></i>
+                <span id="navUserNameText"></span>
+                <span class="vip-mini-tag" id="navVipTag"></span>
+            </a>
+            <button type="button" class="btn btn-outline nav-logout-btn" id="navLogoutBtn" title="Terminar Sessão">
+                <i class="fa-solid fa-power-off"></i>
+            </button>
+        `;
+
+        // Inserção 100% segura contra XSS via textContent!
+        navBlock.querySelector('#navBalanceValue').textContent = shownBalance;
+        navBlock.querySelector('#navUserNameText').textContent = u.name;
+        navBlock.querySelector('#navVipTag').textContent = u.vipTier;
+
+        // Banner contextual de segurança (Email não verificado ou recomendação 2FA)
+        if (bannerSlot) {
+            if (!u.emailVerified) {
+                bannerSlot.innerHTML = `
+                    <div class="security-top-banner banner-warn">
+                        <div class="container banner-inner">
+                            <span><i class="fa-solid fa-envelope-circle-check"></i> <strong>Verificação de Email Pendente:</strong> Confirme o seu email para desbloquear depósitos e jogos a dinheiro real.</span>
+                            <button type="button" class="btn btn-gold-sm" data-open-overlay="verifyEmailOverlay">Inserir Código</button>
+                        </div>
+                    </div>`;
+            } else if (!u.totpEnabled && !u.email2faEnabled) {
+                bannerSlot.innerHTML = `
+                    <div class="security-top-banner banner-info">
+                        <div class="container banner-inner">
+                            <span><i class="fa-solid fa-shield-halved"></i> <strong>Proteja a sua conta:</strong> Ative a Autenticação de 2 Fatores (2FA) no seu perfil e receba acesso à oferta exclusiva <strong>ROYAL25 (€25)</strong>.</span>
+                            <a href="InformacoesJogador.html#security" class="btn btn-outline btn-sm">Ativar 2FA</a>
+                        </div>
+                    </div>`;
+            } else {
+                bannerSlot.innerHTML = '';
+            }
+        }
+    }
+
+    function set2faTab(method) {
+        active2faMethod = method;
+        document.querySelectorAll('[data-2fa-method]').forEach((btn) => {
+            btn.classList.toggle('active', btn.getAttribute('data-2fa-method') === method);
+        });
+        const label = document.getElementById('twoFactorCodeLabel');
+        const input = document.getElementById('twoFactorCodeInput');
+        const emailBox = document.getElementById('twoFactorEmailActions');
+
+        if (method === 'totp') {
+            if (label) label.textContent = 'Código da App Autenticadora (6 dígitos)';
+            if (input) input.placeholder = '000000';
+            if (emailBox) emailBox.style.display = 'none';
+        } else if (method === 'backup') {
+            if (label) label.textContent = 'Código de Recuperação Único (XXXX-XXXX)';
+            if (input) input.placeholder = 'A1B2-C3D4';
+            if (emailBox) emailBox.style.display = 'none';
+        } else {
+            if (label) label.textContent = 'Código de 6 dígitos enviado por Email';
+            if (input) input.placeholder = '000000';
+            if (emailBox) emailBox.style.display = 'block';
+        }
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        const { apiFetch, showToast, onStateChange, refreshSession, setWalletMode, state } = window.SobrosaAPI;
+
+        // Data máxima de nascimento (+18 anos) no formulário de registo
+        const dobInput = document.getElementById('reg-birthdate');
+        if (dobInput) {
+            const maxDate = new Date();
+            maxDate.setFullYear(maxDate.getFullYear() - 18);
+            dobInput.max = maxDate.toISOString().split('T')[0];
+        }
+
+        onStateChange(renderNavbarState);
+        refreshSession();
+
+        // Delegação global de cliques (zero inline onclick — compatível com CSP estrita)
+        document.addEventListener('click', async (e) => {
+            const openBtn = e.target.closest('[data-open-overlay]');
+            if (openBtn) {
+                e.preventDefault();
+                openOverlay(openBtn.getAttribute('data-open-overlay'));
+                return;
+            }
+
+            const closeBtn = e.target.closest('[data-close-overlay]');
+            if (closeBtn) {
+                e.preventDefault();
+                closeOverlay(closeBtn.getAttribute('data-close-overlay'));
+                return;
+            }
+
+            const switchBtn = e.target.closest('[data-switch-modal]');
+            if (switchBtn) {
+                e.preventDefault();
+                openOverlay(switchBtn.getAttribute('data-switch-modal'));
+                return;
+            }
+
+            if (e.target.classList.contains('overlay') && e.target.classList.contains('active')) {
+                closeOverlay(e.target.id);
+                return;
+            }
+
+            if (e.target.closest('#navWalletToggleBtn')) {
+                const next = state.wallet === 'demo' ? 'real' : 'demo';
+                setWalletMode(next);
+                showToast(
+                    next === 'demo'
+                        ? 'Modo Demonstração ativado (apostas com créditos virtuais isolados).'
+                        : 'Carteira a Dinheiro Real ativada.',
+                    'info'
+                );
+                return;
+            }
+
+            if (e.target.closest('#navDepositBtn') || e.target.closest('[data-open-deposit]')) {
+                e.preventDefault();
+                const promo = e.target.closest('[data-open-deposit]')?.getAttribute('data-open-deposit') || '';
+                window.SobrosaModals.openDeposit(promo);
+                return;
+            }
+
+            if (e.target.closest('#navLogoutBtn')) {
+                e.preventDefault();
+                try {
+                    await apiFetch('/api/auth/logout', { method: 'POST' });
+                    window.SobrosaAPI.updateUserState(null);
+                    showToast('Sessão encerrada com segurança.', 'success');
+                    if (window.location.pathname.includes('Admin.html')) {
+                        window.location.href = 'index.html';
                     }
+                } catch (err) {
+                    showToast(err.message, 'error');
                 }
-            } catch(e) { console.error(e); }
-        }
-    } else {
-        // Se o Firebase disser que NÃO está logado, mas a cache dizia que sim (token expirou, etc)
-        if (localStorage.getItem('userDisplayName')) {
-            localStorage.removeItem('userDisplayName');
-            window.location.reload(); // Força atualização para remover o nome falso
-        }
-    }
-});
+                return;
+            }
+
+            const tabBtn = e.target.closest('[data-2fa-method]');
+            if (tabBtn) {
+                set2faTab(tabBtn.getAttribute('data-2fa-method'));
+                return;
+            }
+
+            const amtBtn = e.target.closest('[data-deposit-amt]');
+            if (amtBtn) {
+                document.querySelectorAll('.quick-amt-btn').forEach((b) => b.classList.remove('active'));
+                amtBtn.classList.add('active');
+                const inp = document.getElementById('depositAmountInput');
+                if (inp) inp.value = amtBtn.getAttribute('data-deposit-amt');
+                return;
+            }
+
+            if (e.target.closest('#confirmSandboxPayBtn') && pendingSandboxOrderUid) {
+                const btn = e.target.closest('#confirmSandboxPayBtn');
+                btn.disabled = true;
+                try {
+                    const res = await apiFetch('/api/payments/sandbox/confirm', {
+                        method: 'POST',
+                        body: { orderUid: pendingSandboxOrderUid }
+                    });
+                    setWalletMode('real');
+                    showToast(res.message, 'success');
+                    closeOverlay('depositOverlay');
+                    document.dispatchEvent(new CustomEvent('sobrosa:wallet-updated'));
+                } catch (err) {
+                    showToast(err.message, 'error');
+                } finally {
+                    btn.disabled = false;
+                }
+            }
+        });
+
+        // Seleção visual de métodos de pagamento
+        document.getElementById('depositMethodCards')?.addEventListener('change', (e) => {
+            if (e.target.name === 'depositMethod') {
+                document.querySelectorAll('.pay-method-option').forEach((lbl) => lbl.classList.remove('active'));
+                e.target.closest('.pay-method-option')?.classList.add('active');
+            }
+        });
+
+        // Submissão Login
+        document.getElementById('loginForm')?.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const errEl = document.getElementById('loginErrorMsg');
+            if (errEl) errEl.textContent = '';
+            const email = document.getElementById('login-email').value;
+            const password = document.getElementById('login-password').value;
+
+            try {
+                const res = await apiFetch('/api/auth/login', {
+                    method: 'POST',
+                    body: { email, password }
+                });
+
+                if (res.requires2FA) {
+                    active2faChallengeToken = res.challengeToken;
+                    const totpTab = document.querySelector('[data-2fa-method="totp"]');
+                    const backupTab = document.querySelector('[data-2fa-method="backup"]');
+                    const emailTab = document.querySelector('[data-2fa-method="email"]');
+
+                    if (totpTab) totpTab.style.display = res.methods.totp ? 'inline-block' : 'none';
+                    if (backupTab) backupTab.style.display = res.methods.backup ? 'inline-block' : 'none';
+                    if (emailTab) emailTab.style.display = res.methods.email ? 'inline-block' : 'none';
+
+                    set2faTab(res.methods.totp ? 'totp' : 'email');
+                    const outbox = document.getElementById('twoFactorDevOutbox');
+                    if (outbox) outbox.style.display = 'none';
+                    openOverlay('twoFactorOverlay');
+                    return;
+                }
+
+                closeOverlay('loginOverlay');
+                showToast(`Bem-vindo de volta, ${res.user.name}!`, 'success');
+                if (!res.user.emailVerified) {
+                    openOverlay('verifyEmailOverlay');
+                }
+            } catch (err) {
+                if (errEl) errEl.textContent = err.message;
+            }
+        });
+
+        // Submissão 2FA Login
+        document.getElementById('twoFactorForm')?.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const errEl = document.getElementById('twoFactorErrorMsg');
+            if (errEl) errEl.textContent = '';
+            const code = document.getElementById('twoFactorCodeInput').value;
+
+            try {
+                const res = await apiFetch('/api/auth/2fa/verify-login', {
+                    method: 'POST',
+                    body: {
+                        challengeToken: active2faChallengeToken,
+                        code,
+                        method: active2faMethod
+                    }
+                });
+                active2faChallengeToken = null;
+                document.getElementById('twoFactorCodeInput').value = '';
+                closeOverlay('twoFactorOverlay');
+                showToast(res.message, 'success');
+            } catch (err) {
+                if (errEl) errEl.textContent = err.message;
+            }
+        });
+
+        document.getElementById('sendLoginEmail2faBtn')?.addEventListener('click', async () => {
+            if (!active2faChallengeToken) return;
+            try {
+                const res = await apiFetch('/api/auth/2fa/send-email-code', {
+                    method: 'POST',
+                    body: { challengeToken: active2faChallengeToken }
+                });
+                showToast(res.message, 'success');
+            } catch (err) {
+                showToast(err.message, 'error');
+            }
+        });
+
+        document.getElementById('preview2faOutboxBtn')?.addEventListener('click', async () => {
+            if (!active2faChallengeToken) return;
+            const box = document.getElementById('twoFactorDevOutbox');
+            try {
+                const res = await apiFetch(`/api/auth/dev-outbox?challengeToken=${encodeURIComponent(active2faChallengeToken)}`);
+                if (box) {
+                    box.style.display = 'block';
+                    box.textContent = res.emails?.[0]?.text_body || 'Nenhum email na caixa local. Clique primeiro em "Enviar código".';
+                }
+            } catch (err) {
+                showToast(err.message, 'error');
+            }
+        });
+
+        // Submissão Registo
+        document.getElementById('registerForm')?.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const errEl = document.getElementById('registerErrorMsg');
+            if (errEl) errEl.textContent = '';
+
+            try {
+                const res = await apiFetch('/api/auth/register', {
+                    method: 'POST',
+                    body: {
+                        name: document.getElementById('reg-name').value,
+                        email: document.getElementById('reg-email').value,
+                        birthDate: document.getElementById('reg-birthdate').value,
+                        password: document.getElementById('reg-password').value,
+                        acceptedTerms: document.getElementById('reg-terms').checked
+                    }
+                });
+                showToast(res.message, 'success');
+                openOverlay('verifyEmailOverlay');
+            } catch (err) {
+                if (errEl) errEl.textContent = err.message;
+            }
+        });
+
+        // Submissão Verificação de Email
+        document.getElementById('verifyEmailForm')?.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const errEl = document.getElementById('verifyEmailErrorMsg');
+            if (errEl) errEl.textContent = '';
+            try {
+                const code = document.getElementById('verifyEmailCodeInput').value;
+                const res = await apiFetch('/api/auth/verify-email', {
+                    method: 'POST',
+                    body: { code }
+                });
+                closeOverlay('verifyEmailOverlay');
+                showToast(res.message, 'success');
+                document.dispatchEvent(new CustomEvent('sobrosa:wallet-updated'));
+            } catch (err) {
+                if (errEl) errEl.textContent = err.message;
+            }
+        });
+
+        document.getElementById('resendVerifyEmailBtn')?.addEventListener('click', async () => {
+            try {
+                const res = await apiFetch('/api/auth/resend-verification', { method: 'POST' });
+                showToast(res.message, 'success');
+            } catch (err) {
+                showToast(err.message, 'error');
+            }
+        });
+
+        document.getElementById('previewVerifyOutboxBtn')?.addEventListener('click', async () => {
+            const box = document.getElementById('verifyDevOutbox');
+            try {
+                const res = await apiFetch('/api/auth/dev-outbox');
+                if (box) {
+                    box.style.display = 'block';
+                    box.textContent = res.emails?.[0]?.text_body || 'Sem emails recentes.';
+                }
+            } catch (err) {
+                showToast(err.message, 'error');
+            }
+        });
+
+        // Submissão Depósito
+        document.getElementById('depositForm')?.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const errEl = document.getElementById('depositErrorMsg');
+            if (errEl) errEl.textContent = '';
+
+            const amountEur = Number(document.getElementById('depositAmountInput').value);
+            const methodEl = document.querySelector('input[name="depositMethod"]:checked');
+            const paymentMethod = methodEl ? methodEl.value : 'mb_way';
+            const promoCode = document.getElementById('depositPromoSelect').value || null;
+
+            try {
+                const res = await apiFetch('/api/payments/deposit/create', {
+                    method: 'POST',
+                    body: {
+                        amountEur,
+                        paymentMethod,
+                        promoCode,
+                        idempotencyKey: `${Date.now()}_${Math.random().toString(36).slice(2, 10)}`
+                    }
+                });
+
+                if (res.provider === 'stripe' && res.checkoutUrl) {
+                    window.location.href = res.checkoutUrl;
+                    return;
+                }
+
+                // Apresentar detalhes Sandbox (MB WAY / Multibanco / Cartão 3DS) para confirmação imediata
+                pendingSandboxOrderUid = res.orderUid;
+                const sbxBox = document.getElementById('sandboxConfirmBox');
+                const submitBtn = document.getElementById('depositSubmitBtn');
+                if (submitBtn) submitBtn.style.display = 'none';
+
+                let detailHtml = '';
+                if (res.paymentMethod === 'multibanco' && res.paymentInstructions) {
+                    detailHtml = `
+                        <div class="mb-ref-grid">
+                            <div><span>Entidade:</span> <strong>${window.SobrosaAPI.escapeHtml(res.paymentInstructions.entity)}</strong></div>
+                            <div><span>Referência:</span> <strong>${window.SobrosaAPI.escapeHtml(res.paymentInstructions.reference)}</strong></div>
+                            <div><span>Montante:</span> <strong>€${window.SobrosaAPI.escapeHtml(res.paymentInstructions.amountEur)}</strong></div>
+                        </div>`;
+                } else if (res.paymentInstructions?.notice) {
+                    detailHtml = `<p>${window.SobrosaAPI.escapeHtml(res.paymentInstructions.notice)}</p>`;
+                } else if (res.paymentInstructions?.card3DS) {
+                    detailHtml = `<p>${window.SobrosaAPI.escapeHtml(res.paymentInstructions.card3DS)}</p>`;
+                }
+
+                if (sbxBox) {
+                    sbxBox.style.display = 'block';
+                    sbxBox.innerHTML = `
+                        <h4><i class="fa-solid fa-shield-check text-gold"></i> Ordem #${window.SobrosaAPI.escapeHtml(res.orderUid.slice(0, 12))} Criada</h4>
+                        ${detailHtml}
+                        <button type="button" class="btn btn-primary" id="confirmSandboxPayBtn" style="width:100%; justify-content:center; margin-top:12px;">
+                            <i class="fa-solid fa-check-double"></i> Simular Liquidação Bancária (€${window.SobrosaAPI.escapeHtml(res.amountEur)})
+                        </button>
+                    `;
+                }
+            } catch (err) {
+                if (errEl) errEl.textContent = err.message;
+            }
+        });
+    });
+})();

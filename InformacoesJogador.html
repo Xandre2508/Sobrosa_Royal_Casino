@@ -3,44 +3,343 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Sobrosa Royal Casino - INFORMAÇÕES DA CONTA</title>
-    
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700;900&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/Estilos.css">
+    <meta name="description" content="Área de Conta, Carteira Real, Levantamentos SEPA, Verificação KYC e Cibersegurança 2FA do Sobrosa Royal Casino.">
+    <title>A Minha Conta, Carteira & Segurança 2FA — Sobrosa Royal Casino</title>
 
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" integrity="sha512-iecdLmaskl7CVkqkXNQ/ZH/XLlvWZOJyj7Yy7tcenmpD1ypASozpmT/E0iPtmFIB46ZmdtAc9eNBvH0H/ZpiBw==" crossorigin="anonymous" referrerpolicy="no-referrer">
+    <link rel="stylesheet" href="css/Estilos.css">
 </head>
 <body>
-    <header class="hero">
-        <div class="hero-bg">
-            <img src="./Imagens-Casino/casinobackground.png" alt="Fundo do Casino">
-            <div class="hero-overlay"></div>
-            <div class="hero-gradient"></div>
+
+    <main class="container account-shell">
+        <!-- Bloqueio para visitantes não autenticados (Zero PII exposto!) -->
+        <div id="accountGuestGuard" class="panel-card" style="display:none; text-align:center; padding:60px 24px;">
+            <i class="fa-solid fa-user-lock text-gold" style="font-size:3.2rem; margin-bottom:16px;"></i>
+            <h1 style="font-size:1.8rem; margin-bottom:10px;">Área Privada do Jogador</h1>
+            <p style="color:var(--text-gray); max-width:460px; margin:0 auto 24px auto;">
+                Inicie sessão na sua conta para gerir depósitos, levantamentos SEPA, autenticação de 2 fatores (2FA) e histórico de jogo.
+            </p>
+            <div style="display:flex; gap:12px; justify-content:center;">
+                <button type="button" class="btn btn-primary" data-open-overlay="loginOverlay">Entrar na Conta</button>
+                <button type="button" class="btn btn-outline" data-open-overlay="registerOverlay">Criar Conta</button>
+            </div>
         </div>
-        <div class="Conta">
-                <div class="conta-box">
-                    <div class="informacoes-badge">INFORMAÇÕES DA CONTA </div>
-                        <div class="conta-informacoes">
-                            <div class="conta-imagem">
-                                <img src="./Imagens-Casino/SobrosaRoyalCasino.png" alt="Logo" style="width: 380px; position: absolute;left: -38px; top: -60px;">
+
+        <!-- Painel Autenticado -->
+        <div id="accountAuthenticatedShell" style="display:none;">
+            <div class="account-header-card">
+                <div>
+                    <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:8px;">
+                        <span class="status-pill pill-ok"><i class="fa-solid fa-crown"></i> VIP <strong id="accVipTier">BRONZE</strong></span>
+                        <span id="accEmailStatusPill" class="status-pill pill-pending">Email...</span>
+                        <span id="accKycStatusPill" class="status-pill pill-pending">KYC...</span>
+                        <span id="accTotpStatusPill" class="status-pill pill-danger">2FA...</span>
+                    </div>
+                    <h1 style="font-size:2rem; font-weight:900;" id="accUserName">---</h1>
+                    <p style="color:var(--text-gray); font-size:0.92rem;" id="accUserEmail">---</p>
+                </div>
+
+                <div style="display:flex; gap:10px; flex-wrap:wrap;">
+                    <button type="button" class="btn btn-gold-sm" id="accOpenVerifyEmailBtn" style="display:none;">
+                        <i class="fa-solid fa-envelope-circle-check"></i> Verificar Email
+                    </button>
+                    <button type="button" class="btn btn-primary" data-open-deposit="">
+                        <i class="fa-solid fa-plus"></i> Depositar Fundos
+                    </button>
+                </div>
+            </div>
+
+            <div class="account-kpi-row">
+                <div class="kpi-card">
+                    <span class="kpi-label">Saldo Real Disponível</span>
+                    <span class="kpi-value text-gold" id="accRealBalance">€ 0,00</span>
+                </div>
+                <div class="kpi-card">
+                    <span class="kpi-label">Total Depositado</span>
+                    <span class="kpi-value" id="accTotalDeposited">€ 0,00</span>
+                </div>
+                <div class="kpi-card">
+                    <span class="kpi-label">Wagering de Bónus Restante</span>
+                    <span class="kpi-value" id="accWageringRemaining">€ 0,00</span>
+                </div>
+                <div class="kpi-card">
+                    <span class="kpi-label">Carteira Demo (Isolada)</span>
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                        <span class="kpi-value" style="font-size:1.25rem;" id="accDemoBalance">€ 1.000,00</span>
+                        <button type="button" class="btn btn-outline btn-sm" id="resetDemoWalletBtn">Repor</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="account-tabs">
+                <button type="button" class="acc-tab-btn active" data-acc-tab="overview"><i class="fa-solid fa-id-card"></i> Perfil & KYC</button>
+                <button type="button" class="acc-tab-btn" data-acc-tab="wallet"><i class="fa-solid fa-wallet"></i> Carteira & Levantamentos</button>
+                <button type="button" class="acc-tab-btn" data-acc-tab="security"><i class="fa-solid fa-shield-halved"></i> Cibersegurança & 2FA</button>
+                <button type="button" class="acc-tab-btn" data-acc-tab="bets"><i class="fa-solid fa-dice"></i> Apostas & Provably Fair</button>
+                <button type="button" class="acc-tab-btn" data-acc-tab="responsible"><i class="fa-solid fa-heart-pulse"></i> Jogo Responsável</button>
+            </div>
+
+            <!-- ABA 1: PERFIL & KYC -->
+            <div class="acc-panel active" id="panel-overview">
+                <div class="panel-grid-2">
+                    <div class="panel-card">
+                        <h3><i class="fa-solid fa-user text-gold"></i> Dados do Titular</h3>
+                        <p style="margin-bottom:8px;"><strong>Data de Nascimento:</strong> <span id="profileBirthDate">---</span></p>
+                        <p style="margin-bottom:8px;"><strong>Membro Desde:</strong> <span id="profileCreatedAt">---</span></p>
+                        <p style="margin-bottom:8px;"><strong>NIF Registado:</strong> <span id="profileMaskedNif">---</span></p>
+                        <p style="margin-bottom:8px;"><strong>IBAN SEPA Registado:</strong> <span id="profileMaskedIban">---</span></p>
+                    </div>
+
+                    <div class="panel-card">
+                        <h3><i class="fa-solid fa-passport text-primary"></i> Verificação Fiscal & Bancária (KYC)</h3>
+                        <p style="color:var(--text-gray); font-size:0.86rem; margin-bottom:14px;">
+                            Obrigatório antes do primeiro levantamento SEPA. Validação algorítmica de NIF (Módulo 11) e IBAN (ISO 13616 Mod-97).
+                        </p>
+                        <form id="kycForm">
+                            <div class="form-group">
+                                <label for="kycNifInput">NIF Português (9 dígitos)</label>
+                                <input type="text" id="kycNifInput" placeholder="Ex: 123456789" maxlength="9" required>
                             </div>
-                                    <div class="conta-informacoes-desc">
-                                        NIVEL DE PRESTIGIO: <strong>DIAMANTE</strong> <i class="fa-solid fa-gem" style="color: aqua;"></i><br>
-                                        Nome: Pedro Ferreira<br>
-                                        Idade: 20<br>
-                                        E-mail: pedrofff777@gmail.com<br>
-                                        Dinheiro Total Depositado: 1000 <i class="fa-solid fa-coins text-gold" style="font-size: 1rem;"></i>
-                            
-                            
-                            
-                                    </div>
+                            <div class="form-group">
+                                <label for="kycPhoneInput">Telemóvel</label>
+                                <input type="tel" id="kycPhoneInput" placeholder="+351912345678" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="kycIbanInput">IBAN Bancário (SEPA)</label>
+                                <input type="text" id="kycIbanInput" placeholder="PT50..." required>
+                            </div>
+                            <button type="submit" class="btn btn-primary btn-sm">Validar e Guardar KYC</button>
+                        </form>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ABA 2: CARTEIRA & LEVANTAMENTOS -->
+            <div class="acc-panel" id="panel-wallet">
+                <div class="panel-grid-2" style="margin-bottom:24px;">
+                    <div class="panel-card">
+                        <h3><i class="fa-solid fa-building-columns text-gold"></i> Solicitar Levantamento SEPA</h3>
+                        <p style="color:var(--text-gray); font-size:0.85rem; margin-bottom:14px;">
+                            Requer Email Verificado, KYC validado, 2FA ativo e wagering de bónus concluído (€0,00 pendente).
+                        </p>
+                        <form id="withdrawForm">
+                            <div class="form-group">
+                                <label for="withdrawAmountInput">Montante a Levantar (€ — mín. €10)</label>
+                                <input type="number" id="withdrawAmountInput" min="10" step="1" placeholder="50.00" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="withdrawIbanInput">IBAN de Destino (deixe vazio para usar o IBAN KYC)</label>
+                                <input type="text" id="withdrawIbanInput" placeholder="PT50...">
+                            </div>
+                            <div class="form-group">
+                                <label for="withdrawHolderInput">Nome do Titular Bancário</label>
+                                <input type="text" id="withdrawHolderInput" placeholder="Igual ao titular da conta">
+                            </div>
+                            <div class="form-group" id="withdrawTotpGroup" style="display:none;">
+                                <label for="withdrawTotpInput">Código 2FA da App Autenticadora (Obrigatório)</label>
+                                <input type="text" id="withdrawTotpInput" placeholder="000000" maxlength="6">
+                            </div>
+                            <button type="submit" class="btn btn-primary">Confirmar Pedido de Levantamento</button>
+                        </form>
+                    </div>
+
+                    <div class="panel-card">
+                        <h3><i class="fa-solid fa-clock-rotate-left text-primary"></i> Estado dos Levantamentos</h3>
+                        <div class="data-table-wrap">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>Data</th>
+                                        <th>IBAN</th>
+                                        <th>Valor</th>
+                                        <th>Estado</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="wdHistoryTableBody"></tbody>
+                            </table>
                         </div>
+                    </div>
+                </div>
+
+                <div class="panel-card">
+                    <h3><i class="fa-solid fa-book text-gold"></i> Livro-Razão de Transações (Ledger)</h3>
+                    <div class="data-table-wrap">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Data / Hora</th>
+                                    <th>Carteira</th>
+                                    <th>Descrição</th>
+                                    <th>Movimento</th>
+                                    <th>Saldo Após</th>
+                                </tr>
+                            </thead>
+                            <tbody id="txHistoryTableBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ABA 3: CIBERSEGURANÇA & 2FA -->
+            <div class="acc-panel" id="panel-security">
+                <div class="panel-grid-2" style="margin-bottom:24px;">
+                    <div class="panel-card">
+                        <h3><i class="fa-solid fa-mobile-screen-button text-gold"></i> Autenticação de 2 Fatores (App TOTP)</h3>
+                        <p style="color:var(--text-gray); font-size:0.86rem; margin-bottom:14px;">
+                            Compatível com Google Authenticator, Authy, Microsoft Authenticator e 1Password. O código QR é gerado localmente no servidor sem partilha externa.
+                        </p>
+
+                        <div id="totpSetupActionArea">
+                            <button type="button" class="btn btn-primary" id="startTotpSetupBtn">
+                                <i class="fa-solid fa-qrcode"></i> Configurar 2FA por Código QR
+                            </button>
+
+                            <div id="totpQrDisplayArea" class="qr-setup-box" style="display:none;">
+                                <img id="totpQrImg" alt="QR Code 2FA Sobrosa Royal" width="200" height="200">
+                                <p style="font-size:0.8rem; color:#cbd5e1; margin-bottom:8px;">
+                                    Chave Manual Base32: <code id="totpManualSecret" style="color:var(--gold); font-weight:700;"></code>
+                                </p>
+                                <form id="activateTotpForm" style="margin-top:12px;">
+                                    <div class="form-group">
+                                        <label for="activateTotpCodeInput">Introduza o código de 6 dígitos da App para ativar:</label>
+                                        <input type="text" id="activateTotpCodeInput" placeholder="000000" maxlength="6" required>
+                                    </div>
+                                    <button type="submit" class="btn btn-gold-sm" style="width:100%; justify-content:center;">
+                                        Ativar 2FA & Gerar Códigos de Recuperação
+                                    </button>
+                                </form>
+                            </div>
+                        </div>
+
+                        <div id="backupCodesResultBox" style="display:none; margin-top:16px;">
+                            <strong style="color:#4ade80; font-size:0.88rem;"><i class="fa-solid fa-key"></i> Guarde os seus 8 Códigos de Recuperação de Uso Único:</strong>
+                            <div class="backup-codes-grid" id="backupCodesGrid"></div>
+                            <p style="font-size:0.78rem; color:#94a3b8;">Estes códigos não voltarão a ser mostrados em texto limpo.</p>
+                        </div>
+
+                        <form id="totpDisableForm" style="display:none; margin-top:14px;">
+                            <p style="color:#34d399; font-size:0.86rem; margin-bottom:12px;">
+                                <i class="fa-solid fa-shield-check"></i> A sua conta está protegida por TOTP RFC 6238 com proteção anti-replay.
+                            </p>
+                            <div class="form-group">
+                                <label for="disableTotpPassInput">Palavra-passe Atual (para desativar)</label>
+                                <input type="password" id="disableTotpPassInput" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="disableTotpCodeInput">Código 2FA ou Código Backup</label>
+                                <input type="text" id="disableTotpCodeInput" placeholder="000000" required>
+                            </div>
+                            <button type="submit" class="btn btn-outline btn-sm" style="color:#f87171; border-color:#ef4444;">Desativar 2FA App</button>
+                        </form>
+                    </div>
+
+                    <div class="panel-card">
+                        <h3><i class="fa-solid fa-envelope-shield text-primary"></i> 2FA por Email & Gestão de Sessões</h3>
+                        <div style="margin-bottom:20px; padding-bottom:18px; border-bottom:1px solid rgba(255,255,255,0.08);">
+                            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                                <strong>Segundo Fator via Email</strong>
+                                <span id="accEmail2faStatusPill" class="status-pill pill-pending">Inativo</span>
+                            </div>
+                            <form id="email2faForm">
+                                <div class="form-group">
+                                    <label for="email2faPassInput">Confirme a sua palavra-passe atual</label>
+                                    <input type="password" id="email2faPassInput" placeholder="••••••••" required>
+                                </div>
+                                <button type="submit" class="btn btn-outline btn-sm" id="toggleEmail2faBtn">Ativar 2FA por Email</button>
+                            </form>
+                        </div>
+
+                        <form id="passwordChangeForm" style="margin-bottom:18px;">
+                            <h4 style="margin-bottom:10px;">Alterar Palavra-passe</h4>
+                            <div class="form-group">
+                                <label for="curPassInput">Palavra-passe Atual</label>
+                                <input type="password" id="curPassInput" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="newPassInput">Nova Palavra-passe Forte</label>
+                                <input type="password" id="newPassInput" minlength="8" required>
+                            </div>
+                            <div class="form-group" id="pwChangeTotpGroup" style="display:none;">
+                                <label for="pwTotpCodeInput">Código 2FA TOTP</label>
+                                <input type="text" id="pwTotpCodeInput" maxlength="6">
+                            </div>
+                            <button type="submit" class="btn btn-outline btn-sm">Atualizar Palavra-passe</button>
+                        </form>
+
+                        <button type="button" class="btn btn-outline btn-sm" id="logoutAllSessionsBtn" style="color:#f87171; border-color:rgba(239,68,68,0.4);">
+                            <i class="fa-solid fa-right-from-bracket"></i> Terminar Sessão em Todos os Dispositivos
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ABA 4: HISTÓRICO DE APOSTAS & PROVABLY FAIR -->
+            <div class="acc-panel" id="panel-bets">
+                <div class="panel-card" style="margin-bottom:24px;">
+                    <h3><i class="fa-solid fa-fingerprint text-gold"></i> Verificador & Rotação de Sementes Provably Fair</h3>
+                    <p style="color:var(--text-gray); font-size:0.86rem; margin-bottom:12px;">
+                        Hash SHA-256 Atual do Servidor: <code id="accPfServerHash" style="color:var(--gold); word-break:break-all;">---</code> • Nonce: <strong id="accPfNonce">0</strong>
+                    </p>
+                    <form id="rotatePfSeedForm" style="display:flex; gap:12px; flex-wrap:wrap; align-items:flex-end;">
+                        <div class="form-group" style="margin-bottom:0; flex:1; min-width:220px;">
+                            <label for="pfClientSeedInput">Nova Semente do Cliente (Client Seed)</label>
+                            <input type="text" id="pfClientSeedInput" minlength="4" maxlength="64" required>
+                        </div>
+                        <button type="submit" class="btn btn-primary btn-sm" style="height:42px;">Rodar Semente & Revelar Anterior</button>
+                    </form>
+                    <pre id="pfRevealedBox" class="dev-outbox-box" style="display:none; margin-top:14px;"></pre>
+                </div>
+
+                <div class="panel-card">
+                    <h3><i class="fa-solid fa-list-check text-primary"></i> Últimas 40 Rondas Jogadas</h3>
+                    <div class="data-table-wrap">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Data</th>
+                                    <th>Jogo</th>
+                                    <th>Aposta</th>
+                                    <th>Mult.</th>
+                                    <th>Retorno</th>
+                                    <th>Prova Criptográfica</th>
+                                </tr>
+                            </thead>
+                            <tbody id="betsHistoryTableBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ABA 5: JOGO RESPONSÁVEL -->
+            <div class="acc-panel" id="panel-responsible">
+                <div class="panel-card" style="max-width:640px;">
+                    <h3><i class="fa-solid fa-heart-pulse" style="color:#4ade80;"></i> Controlos de Jogo Responsável</h3>
+                    <p id="rgExclusionStatus" style="color:var(--gold); font-size:0.9rem; margin-bottom:16px;"></p>
+                    <form id="rgLimitsForm">
+                        <div class="form-group">
+                            <label for="rgDailyLimitInput">Limite Máximo de Depósito Diário (€10 – €50.000)</label>
+                            <input type="number" id="rgDailyLimitInput" min="10" max="50000" step="10" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="rgSelfExcludeSelect">Autoexclusão Voluntária (Bloqueia depósitos e apostas imediatamente)</label>
+                            <select id="rgSelfExcludeSelect" class="dark-select">
+                                <option value="">Manter conta ativa (sem autoexclusão)</option>
+                                <option value="24h">Pausa de 24 Horas</option>
+                                <option value="7d">Autoexclusão de 7 Dias</option>
+                                <option value="30d">Autoexclusão de 30 Dias</option>
+                                <option value="permanent">Autoexclusão Permanente</option>
+                            </select>
+                        </div>
+                        <button type="submit" class="btn btn-primary">Guardar Definições de Proteção</button>
+                    </form>
                 </div>
             </div>
         </div>
-    </header>
+    </main>
 
+    <script src="js/api.js"></script>
     <script src="js/ui.js"></script>
-    <script type="module" src="js/auth.js"></script>
-
-    </body>
+    <script src="js/auth.js"></script>
+    <script src="js/account-page.js"></script>
+</body>
+</html>

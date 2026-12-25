@@ -1,331 +1,348 @@
+// Minas Terrestres — 100% Server-Authoritative & Provably Fair (Tabuleiro secreto no servidor)
+(function () {
+    'use strict';
 
-import { auth, db } from './config.js';
-import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
-import { doc, getDoc, updateDoc } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+    const els = {
+        balance: document.getElementById('userBalance'),
+        walletToggle: document.getElementById('gameWalletToggle'),
+        walletLabel: document.getElementById('gameWalletLabel'),
+        depositBtn: document.getElementById('gameDepositBtn'),
+        grid: document.getElementById('minesGrid'),
+        actionBtn: document.getElementById('actionButton'),
+        msg: document.getElementById('gameMessage'),
+        betInput: document.getElementById('betAmount'),
+        mult: document.getElementById('currentMultiplier'),
+        profit: document.getElementById('nextProfit'),
+        pfHash: document.getElementById('pfHashText'),
+        pfNonce: document.getElementById('pfNonceText')
+    };
 
-let balance = 0, currentBet = 0, multiplier = 1.00;
-let gameInterval, isRunning = false, hasBet = false, hasCashedOut = false;
-let currentUser = null;
+    let activeRoundUid = null;
+    let gameActive = false;
+    let gridSize = 5;
+    let totalTiles = 25;
+    let minesCount = 3;
+    let revealedCount = 0;
+    let busyTile = false;
 
-const els = {
-    balance: document.getElementById('userBalance'),
-    multiplier: document.getElementById('multiplier'),
-    rocket: document.getElementById('rocket'),
-    btn: document.getElementById('actionBtn'),
-    input: document.getElementById('betAmount'),
-    status: document.getElementById('statusMessage'),
-    history: document.getElementById('historyBar'),
-    winnings: document.getElementById('winningsDisplay')
-};
-
-// Carregar Dados
-// Monitoriza o login e carrega os dados
-onAuthStateChanged(auth, async (user) => {
-    if (user) {
-        // --- UTILIZADOR LOGADO ---
-        currentUser = user;
-        const snap = await getDoc(doc(db, "users", user.uid));
-        if (snap.exists()) {
-            balance = snap.data().saldo;
-            updateDisplay();
-        }
-    } else {
-        // --- UTILIZADOR NÃO LOGADO ---
-        // Esperamos 500ms para garantir que não é apenas um atraso da internet
-        setTimeout(() => {
-            // Verificamos novamente se o utilizador continua null
-            if (!auth.currentUser) {
-                alert("⚠️ ACESSO RESTRITO ⚠️\n\nPrecisas de efetuar LOGIN ou criar conta para jogar Space Crash.");
-                window.location.href = "index.html"; // Só redireciona depois de clicar no OK do alerta
+    function syncWalletHeader() {
+        const { state, formatEurFromCents, getActiveBalanceCents } = window.SobrosaAPI;
+        if (!state.loaded) return;
+        if (!state.authenticated) {
+            if (els.balance) els.balance.textContent = '0,00';
+            if (els.msg) {
+                els.msg.textContent = 'Inicie sessão para jogar Minas Terrestres.';
+                els.msg.style.color = '#fbbf24';
             }
-        }, 500);
-    }
-});
-
-function updateDisplay() {
-    if(els.balance) els.balance.textContent = balance.toFixed(2);
-}
-
-async function saveBalance(newBal) {
-    balance = newBal;
-    updateDisplay();
-    if(currentUser) await updateDoc(doc(db, "users", currentUser.uid), { saldo: balance });
-}
-
-
-
-
-
-
-
-// ==================================================
-//  CONFIGURAÇÕES E ESTADO DO JOGO
-// ==================================================
-let saldo = 1000.00;
-let jogoAtivo = false;
-let aposta = 10;
-let minas = 1; // Padrão: 1 mina
-let tamanhoGrid = 5;
-let totalTiles = 25;
-
-let grelhaLogica = []; 
-let tilesClicados = 0;
-let multAtual = 1.00;
-
-
-
-
-
-
-// ==================================================
-//  SELEÇÃO DE ELEMENTOS
-// ==================================================
-const gridEl = document.getElementById('minesGrid');
-const saldoEl = document.getElementById('saldoDisplay');
-const btnAcao = document.getElementById('actionButton');
-const msgEl = document.getElementById('gameMessage');
-const betInput = document.getElementById('betAmount');
-const multEl = document.getElementById('currentMultiplier');
-const profitEl = document.getElementById('nextProfit');
-
-// ==================================================
-//  INICIALIZAÇÃO
-// ==================================================
-document.addEventListener('DOMContentLoaded', () => {
-    window.mudarTamanho(5);
-    atualizarSaldoDisplay();
-    // Inicia com 1 mina selecionada visualmente
-    window.setMinas(1);
-    console.log("Sistema carregado.");
-});
-
-// ==================================================
-//  FUNÇÕES GLOBAIS (HTML ONCLICK)
-// ==================================================
-
-// 1. MUDAR TAMANHO
-window.mudarTamanho = function(t) {
-    if (jogoAtivo) return;
-
-    tamanhoGrid = t;
-    totalTiles = t * t;
-
-    // Visual Botoes Tamanho
-    document.querySelectorAll('.size-btn').forEach(btn => {
-        btn.classList.remove('active');
-        if (btn.innerText.includes(t + 'x')) btn.classList.add('active');
-    });
-
-    // CSS Grid
-    if(gridEl) gridEl.style.gridTemplateColumns = `repeat(${t}, 1fr)`;
-
-    // Validação Minas (Se minas > quadrados, reduz para 1)
-    if (minas >= totalTiles) window.setMinas(1);
-
-    criarGrelhaVisual();
-}
-
-// 2. DEFINIR MINAS (SIMPLIFICADO)
-window.setMinas = function(n) {
-    if (jogoAtivo) return;
-
-    // Validação de segurança
-    if (n >= totalTiles) return; // Ignora se não for possível
-
-    minas = n;
-
-    // Atualiza visual dos botões de minas
-    document.querySelectorAll('.mine-btn').forEach(btn => {
-        btn.classList.remove('active');
-        // Converte texto do botão para número para comparar
-        if (parseInt(btn.innerText) === n) btn.classList.add('active');
-    });
-}
-
-// 3. AJUSTAR APOSTA
-window.ajustarAposta = function(mult) {
-    if (jogoAtivo) return;
-    let val = parseFloat(betInput.value) * mult;
-    if (val < 1) val = 1;
-    betInput.value = val.toFixed(0);
-    aposta = val;
-}
-
-// 4. AÇÃO PRINCIPAL
-if(btnAcao) {
-    btnAcao.addEventListener('click', () => {
-        if (jogoAtivo) {
-            cashout();
-        } else {
-            iniciarJogo();
+            return;
         }
-    });
-}
-
-// ==================================================
-//  LÓGICA DO JOGO
-// ==================================================
-
-function iniciarJogo() {
-    aposta = parseFloat(betInput.value);
-
-    if (isNaN(aposta) || aposta < 1) return;
-    
-    if (aposta > saldo) {
-        msgEl.innerText = "Saldo Insuficiente!";
-        msgEl.style.color = "#ef4444";
-        return;
-    }
-
-    // Deduz Saldo
-    saldo -= aposta;
-    atualizarSaldoDisplay();
-
-    // Reset Variáveis
-    jogoAtivo = true;
-    tilesClicados = 0;
-    multAtual = 1.00;
-    msgEl.innerText = "";
-    multEl.innerText = "1.00x";
-    profitEl.innerText = "€" + aposta.toFixed(2);
-
-    // Interface
-    btnAcao.innerText = "LEVANTAR AGORA";
-    btnAcao.classList.add('btn-cashout');
-    btnAcao.classList.remove('btn-primary');
-    betInput.disabled = true;
-    
-    // Desabilitar botões de minas durante o jogo
-    toggleMineButtons(true);
-
-    // Gerar Minas
-    grelhaLogica = Array(totalTiles).fill(0);
-    let colocadas = 0;
-    while (colocadas < minas) {
-        let r = Math.floor(Math.random() * totalTiles);
-        if (grelhaLogica[r] === 0) {
-            grelhaLogica[r] = 1; 
-            colocadas++;
+        const isDemo = state.wallet === 'demo';
+        if (els.balance) els.balance.textContent = formatEurFromCents(getActiveBalanceCents());
+        if (els.walletLabel) {
+            els.walletLabel.textContent = isDemo ? 'MODO DEMO' : 'SALDO REAL';
+            els.walletLabel.className = `wallet-badge ${isDemo ? 'pill-pending' : 'pill-ok'}`;
+        }
+        if (els.pfHash && state.user?.provablyFair) {
+            els.pfHash.textContent = state.user.provablyFair.serverSeedHash.slice(0, 20) + '…';
+            els.pfNonce.textContent = String(state.user.provablyFair.nonce);
         }
     }
 
-    criarGrelhaVisual();
-}
-
-function criarGrelhaVisual() {
-    gridEl.innerHTML = '';
-    for (let i = 0; i < totalTiles; i++) {
-        const tile = document.createElement('div');
-        tile.classList.add('tile');
-        
-        if (tamanhoGrid === 7) tile.style.fontSize = "1.2rem";
-
-        tile.onclick = function() { clicarTile(i, tile); };
-        
-        gridEl.appendChild(tile);
+    function setControlsDisabled(disabled) {
+        if (els.betInput) els.betInput.disabled = disabled;
+        document.querySelectorAll('.mine-btn, .size-btn, [data-bet-mult]').forEach((b) => {
+            b.disabled = disabled;
+            b.style.opacity = disabled ? '0.5' : '1';
+            b.style.cursor = disabled ? 'not-allowed' : 'pointer';
+        });
     }
-}
 
-function clicarTile(idx, el) {
-    if (!jogoAtivo) return;
-    if (el.classList.contains('revealed')) return;
+    function buildGridDOM(revealedIndices = []) {
+        if (!els.grid) return;
+        els.grid.style.gridTemplateColumns = `repeat(${gridSize}, 1fr)`;
+        els.grid.innerHTML = '';
+        const revSet = new Set(revealedIndices);
 
-    el.classList.add('revealed');
+        for (let i = 0; i < totalTiles; i++) {
+            const tile = document.createElement('div');
+            tile.className = 'tile';
+            if (gridSize === 7) tile.style.fontSize = '1.15rem';
+            tile.dataset.tileIdx = String(i);
 
-    if (grelhaLogica[idx] === 1) {
-        gameOver(idx);
-    } else {
-        el.classList.add('gem');
-        el.innerHTML = '<i class="fa-regular fa-gem"></i>';
-        tilesClicados++;
-        
-        calcularMultiplicador();
-
-        if (tilesClicados === (totalTiles - minas)) {
-            cashout();
-        }
-    }
-}
-
-function calcularMultiplicador() {
-    let casasLivres = totalTiles - (tilesClicados - 1);
-    let gemasLivres = (totalTiles - minas) - (tilesClicados - 1);
-    let prob = casasLivres / gemasLivres;
-    
-    multAtual = multAtual * prob * 0.99; 
-    
-    multEl.innerText = multAtual.toFixed(2) + "x";
-    let lucro = aposta * multAtual;
-    profitEl.innerText = "€" + lucro.toFixed(2);
-    btnAcao.innerText = `LEVANTAR €${lucro.toFixed(2)}`;
-}
-
-function cashout() {
-    let ganho = aposta * multAtual;
-    saldo += ganho;
-    
-    msgEl.innerText = `GANHASTE €${ganho.toFixed(2)}!`;
-    msgEl.style.color = "#10b981";
-    
-    terminarJogo(false);
-}
-
-function gameOver(idx) {
-    let el = gridEl.children[idx];
-    el.classList.add('bomb', 'exploded');
-    el.innerHTML = '<i class="fa-solid fa-bomb"></i>';
-    
-    msgEl.innerText = `BOOM! Perdeste €${aposta.toFixed(2)}`;
-    msgEl.style.color = "#ef4444";
-    
-    terminarJogo(true);
-}
-
-function terminarJogo(perdeu) {
-    jogoAtivo = false;
-    atualizarSaldoDisplay();
-
-    for (let i = 0; i < totalTiles; i++) {
-        let el = gridEl.children[i];
-        el.classList.add('revealed');
-        el.onclick = null;
-
-        if (grelhaLogica[i] === 1) {
-            if (!el.classList.contains('exploded')) {
-                el.classList.add('bomb');
-                el.innerHTML = '<i class="fa-solid fa-bomb" style="opacity:0.6"></i>';
+            if (revSet.has(i)) {
+                tile.classList.add('revealed', 'gem');
+                tile.innerHTML = '<i class="fa-regular fa-gem"></i>';
             }
-        } else {
-            if (!el.classList.contains('gem')) {
-                el.style.opacity = "0.3";
-                el.innerHTML = '<i class="fa-regular fa-gem"></i>';
+            els.grid.appendChild(tile);
+        }
+    }
+
+    function revealFinalBoard(board, explodedIdx = -1) {
+        if (!els.grid || !Array.isArray(board)) return;
+        for (let i = 0; i < board.length; i++) {
+            const cell = els.grid.children[i];
+            if (!cell) continue;
+            cell.classList.add('revealed');
+            if (board[i] === 1) {
+                if (i === explodedIdx) {
+                    cell.classList.add('bomb', 'exploded');
+                    cell.innerHTML = '<i class="fa-solid fa-bomb"></i>';
+                } else {
+                    cell.classList.add('bomb');
+                    cell.innerHTML = '<i class="fa-solid fa-bomb" style="opacity:0.65"></i>';
+                }
+            } else if (!cell.classList.contains('gem')) {
+                cell.style.opacity = '0.32';
+                cell.innerHTML = '<i class="fa-regular fa-gem"></i>';
             }
         }
     }
 
-    btnAcao.innerText = "JOGAR NOVAMENTE";
-    btnAcao.classList.remove('btn-cashout');
-    btnAcao.classList.add('btn-primary');
-    betInput.disabled = false;
-    
-    // Reativar botões de minas
-    toggleMineButtons(false);
-}
+    function setGridSize(size) {
+        if (gameActive) return;
+        gridSize = size;
+        totalTiles = size * size;
+        document.querySelectorAll('.size-btn').forEach((btn) => {
+            btn.classList.toggle('active', parseInt(btn.dataset.size, 10) === size);
+        });
+        if (minesCount >= totalTiles) {
+            setMinesCount(1);
+        }
+        buildGridDOM();
+    }
 
-function atualizarSaldoDisplay() {
-    if(saldoEl) saldoEl.innerText = saldo.toFixed(2) + " €";
-}
+    function setMinesCount(count) {
+        if (gameActive || count >= totalTiles) return;
+        minesCount = count;
+        document.querySelectorAll('.mine-btn').forEach((btn) => {
+            btn.classList.toggle('active', parseInt(btn.dataset.mines, 10) === count);
+        });
+    }
 
-// Função auxiliar para bloquear os botões de minas
-function toggleMineButtons(disabled) {
-    document.querySelectorAll('.mine-btn').forEach(btn => {
-        btn.disabled = disabled;
-        btn.style.opacity = disabled ? "0.5" : "1";
-        btn.style.cursor = disabled ? "not-allowed" : "pointer";
+    async function startNewGame() {
+        const { state, apiFetch, showToast } = window.SobrosaAPI;
+        if (!state.authenticated) {
+            showToast('Efetue login para jogar Minas Terrestres.', 'error');
+            window.SobrosaModals?.openLogin();
+            return;
+        }
+
+        const betEur = parseFloat(els.betInput?.value || '0');
+        if (!Number.isFinite(betEur) || betEur < 1 || betEur > 1000) {
+            showToast('A aposta deve situar-se entre €1.00 e €1.000.00.', 'error');
+            return;
+        }
+
+        try {
+            els.actionBtn.disabled = true;
+            const res = await apiFetch('/api/games/mines/start', {
+                method: 'POST',
+                body: {
+                    betEur,
+                    gridSize,
+                    minesCount,
+                    wallet: state.wallet
+                }
+            });
+
+            activeRoundUid = res.roundUid;
+            gameActive = true;
+            revealedCount = 0;
+
+            setControlsDisabled(true);
+            buildGridDOM();
+
+            if (els.msg) els.msg.textContent = 'Selecione uma célula segura para revelar uma gema!';
+            if (els.msg) els.msg.style.color = '#9ca3af';
+            if (els.mult) els.mult.textContent = '1.00x';
+            if (els.profit) els.profit.textContent = `€${res.nextPayoutEur}`;
+
+            els.actionBtn.disabled = true; // Só ativa levantamento após pelo menos 1 gema revelada!
+            els.actionBtn.className = 'btn btn-cashout btn-large';
+            els.actionBtn.textContent = 'ESCOLHA 1 CÉLULA...';
+        } catch (err) {
+            els.actionBtn.disabled = false;
+            showToast(err.message, 'error');
+            if (err.code === 'EMAIL_NOT_VERIFIED') {
+                window.SobrosaModals?.openVerifyEmail();
+            }
+        }
+    }
+
+    async function handleTileClick(idx, tileEl) {
+        if (!gameActive || !activeRoundUid || busyTile) return;
+        if (tileEl.classList.contains('revealed')) return;
+
+        busyTile = true;
+        try {
+            const res = await window.SobrosaAPI.apiFetch('/api/games/mines/reveal', {
+                method: 'POST',
+                body: {
+                    roundUid: activeRoundUid,
+                    tileIndex: idx
+                }
+            });
+
+            if (res.outcome === 'bomb') {
+                gameActive = false;
+                activeRoundUid = null;
+                revealFinalBoard(res.board, idx);
+                if (els.msg) {
+                    els.msg.textContent = 'BOOM! Atingiu uma mina terrestre!';
+                    els.msg.style.color = '#ef4444';
+                }
+                resetButtonsAfterRound();
+                return;
+            }
+
+            tileEl.classList.add('revealed', 'gem');
+            tileEl.innerHTML = '<i class="fa-regular fa-gem"></i>';
+            revealedCount++;
+
+            if (els.mult) els.mult.textContent = `${Number(res.currentMultiplier).toFixed(2)}x`;
+
+            if (res.status === 'won') {
+                gameActive = false;
+                activeRoundUid = null;
+                revealFinalBoard(res.board, -1);
+                if (els.msg) {
+                    els.msg.textContent = `CAMPO LIMPO! Ganhou €${res.payoutEur}!`;
+                    els.msg.style.color = '#10b981';
+                }
+                window.SobrosaAPI.showToast(`Vitória máxima nas Minas: €${res.payoutEur}!`, 'success');
+                resetButtonsAfterRound();
+                return;
+            }
+
+            if (els.profit) els.profit.textContent = `€${res.nextPayoutEur}`;
+            if (els.actionBtn) {
+                els.actionBtn.disabled = false;
+                els.actionBtn.textContent = `LEVANTAR €${res.currentPayoutEur}`;
+            }
+        } catch (err) {
+            window.SobrosaAPI.showToast(err.message, 'error');
+        } finally {
+            busyTile = false;
+        }
+    }
+
+    async function cashOutMines() {
+        if (!gameActive || !activeRoundUid || revealedCount < 1) return;
+        try {
+            els.actionBtn.disabled = true;
+            const res = await window.SobrosaAPI.apiFetch('/api/games/mines/cashout', {
+                method: 'POST',
+                body: { roundUid: activeRoundUid }
+            });
+            gameActive = false;
+            activeRoundUid = null;
+            revealFinalBoard(res.board, -1);
+
+            if (els.msg) {
+                els.msg.textContent = `GANHOU €${res.payoutEur} (${Number(res.multiplier).toFixed(2)}x)!`;
+                els.msg.style.color = '#10b981';
+            }
+            window.SobrosaAPI.showToast(`Levantou €${res.payoutEur} nas Minas Terrestres!`, 'success');
+            resetButtonsAfterRound();
+        } catch (err) {
+            els.actionBtn.disabled = false;
+            window.SobrosaAPI.showToast(err.message, 'error');
+        }
+    }
+
+    function resetButtonsAfterRound() {
+        setControlsDisabled(false);
+        if (els.actionBtn) {
+            els.actionBtn.disabled = false;
+            els.actionBtn.className = 'btn btn-primary btn-large';
+            els.actionBtn.textContent = 'JOGAR NOVAMENTE';
+        }
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        const { onStateChange, state, setWalletMode, apiFetch, showToast } = window.SobrosaAPI;
+        onStateChange(syncWalletHeader);
+
+        setGridSize(5);
+        setMinesCount(3);
+
+        document.querySelectorAll('.size-btn').forEach((btn) => {
+            btn.addEventListener('click', () => setGridSize(parseInt(btn.dataset.size, 10)));
+        });
+
+        document.querySelectorAll('.mine-btn').forEach((btn) => {
+            btn.addEventListener('click', () => setMinesCount(parseInt(btn.dataset.mines, 10)));
+        });
+
+        document.querySelectorAll('[data-bet-mult]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                if (gameActive) return;
+                const mult = parseFloat(btn.dataset.betMult);
+                let val = (parseFloat(els.betInput.value) || 10) * mult;
+                val = Math.min(1000, Math.max(1, val));
+                els.betInput.value = val.toFixed(2);
+            });
+        });
+
+        els.grid?.addEventListener('click', (e) => {
+            const tile = e.target.closest('.tile');
+            if (!tile) return;
+            const idx = parseInt(tile.dataset.tileIdx, 10);
+            handleTileClick(idx, tile);
+        });
+
+        els.actionBtn?.addEventListener('click', () => {
+            if (gameActive) cashOutMines();
+            else startNewGame();
+        });
+
+        els.walletToggle?.addEventListener('click', () => {
+            if (gameActive) {
+                showToast('Termine a partida atual antes de mudar de carteira.', 'error');
+                return;
+            }
+            setWalletMode(state.wallet === 'demo' ? 'real' : 'demo');
+        });
+
+        els.depositBtn?.addEventListener('click', () => window.SobrosaModals?.openDeposit());
+
+        // Retomar partida em curso caso o jogador recarregue a página
+        setTimeout(async () => {
+            if (!window.SobrosaAPI.state.authenticated) return;
+            try {
+                const res = await apiFetch('/api/games/mines/active');
+                if (res.activeRound) {
+                    const r = res.activeRound;
+                    activeRoundUid = r.roundUid;
+                    gridSize = r.gridSize;
+                    totalTiles = r.totalTiles;
+                    minesCount = r.minesCount;
+                    revealedCount = r.revealed.length;
+                    gameActive = true;
+
+                    if (els.betInput) els.betInput.value = r.betEur;
+                    document.querySelectorAll('.size-btn').forEach((b) =>
+                        b.classList.toggle('active', parseInt(b.dataset.size, 10) === gridSize)
+                    );
+                    document.querySelectorAll('.mine-btn').forEach((b) =>
+                        b.classList.toggle('active', parseInt(b.dataset.mines, 10) === minesCount)
+                    );
+
+                    buildGridDOM(r.revealed);
+                    setControlsDisabled(true);
+                    if (els.mult) els.mult.textContent = `${Number(r.currentMultiplier).toFixed(2)}x`;
+                    if (els.profit) els.profit.textContent = `€${r.nextPayoutEur}`;
+                    if (els.actionBtn) {
+                        els.actionBtn.className = 'btn btn-cashout btn-large';
+                        els.actionBtn.disabled = revealedCount < 1;
+                        els.actionBtn.textContent = revealedCount < 1
+                            ? 'ESCOLHA 1 CÉLULA...'
+                            : `LEVANTAR €${r.currentPayoutEur}`;
+                    }
+                }
+            } catch (e) {
+                console.error(e);
+            }
+        }, 250);
     });
-    document.querySelectorAll('.size-btn').forEach(btn => {
-        btn.disabled = disabled;
-        btn.style.opacity = disabled ? "0.5" : "1";
-        btn.style.cursor = disabled ? "not-allowed" : "pointer";
-    });
-}
+})();
