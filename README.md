@@ -37,3 +37,15 @@ npm start
 ## Documentação de Auditoria e Segurança
 
 Consulte [RELATORIO_SEGURANCA_E_FALHAS.md](./RELATORIO_SEGURANCA_E_FALHAS.md) para a análise detalhada de todas as vulnerabilidades de cibersegurança e falhas operacionais corrigidas.
+
+
+## Deploy no Vercel
+
+O repositório está configurado nativamente para **Vercel Serverless + Edge CDN** através de [vercel.json](./vercel.json), [api/index.js](./api/index.js) e [scripts/vercel-build.js](./scripts/vercel-build.js):
+
+- **Isolamento Seguro de Ficheiros Públicos**: O comando `npm run vercel-build` publica apenas as páginas HTML autorizadas, `css/`, `js/` e `Imagens-Casino/` para `dist/`, garantindo que o código do servidor (`server/`), `package.json` e `tests/` nunca ficam expostos estaticamente no CDN.
+- **API Serverless (`/api/*`)**: Todas as rotas Express correm na função serverless `api/index.js` com base de dados SQLite em `/tmp/sobrosa_casino.sqlite` (compatível com Node 20.x e Node 22.x via `node:sqlite` + fallback WebAssembly `node-sqlite3-wasm`).
+- **Variáveis de Ambiente Recomendadas no Painel Vercel (`Settings > Environment Variables`)**:
+  - `SESSION_SECRET` e `TOTP_ENCRYPTION_KEY`: chaves hexadecimais de 64 caracteres.
+  - `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY` e `STRIPE_WEBHOOK_SECRET`: ativam automaticamente o Stripe Checkout Live (enquanto vazias no Vercel, o modo Sandbox seguro permanece ativo para testes imediatos).
+  - `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`: ativam o envio real de emails de verificação e 2FA.

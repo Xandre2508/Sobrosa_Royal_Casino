@@ -3,16 +3,45 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { DatabaseSync } = require('node:sqlite');
-const { DB_PATH } = require('./config');
+const { DB_PATH, IS_VERCEL } = require('./config');
 
 fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
 
-const db = new DatabaseSync(DB_PATH);
+function openDatabase(dbFilePath) {
+    let DatabaseSync = null;
+    try {
+        ({ DatabaseSync } = require('node:sqlite'));
+    } catch (_) {
+        DatabaseSync = null;
+    }
 
-db.exec('PRAGMA journal_mode = WAL;');
-db.exec('PRAGMA foreign_keys = ON;');
-db.exec('PRAGMA busy_timeout = 5000;');
+    if (DatabaseSync) {
+        const nativeDb = new DatabaseSync(dbFilePath);
+        nativeDb.exec('PRAGMA busy_timeout = 5000;');
+        nativeDb.exec(`PRAGMA journal_mode = ${IS_VERCEL ? 'DELETE' : 'WAL'};`);
+        nativeDb.exec('PRAGMA foreign_keys = ON;');
+        return nativeDb;
+    }
+
+    // Fallback universal WebAssembly (sem compilação nativa) para runtimes Node < 22.5 (ex.: Node 18/20 Serverless)
+    const { Database } = require('node-sqlite3-wasm');
+    const wasmDb = new Database(dbFilePath);
+    wasmDb.exec('PRAGMA foreign_keys = ON;');
+    return {
+        exec: (sql) => wasmDb.exec(sql),
+        prepare: (sql) => {
+            const normalize = (args) =>
+                args.length === 1 && Array.isArray(args[0]) ? args[0] : args;
+            return {
+                run: (...args) => wasmDb.run(sql, normalize(args)),
+                get: (...args) => wasmDb.get(sql, normalize(args)),
+                all: (...args) => wasmDb.all(sql, normalize(args))
+            };
+        }
+    };
+}
+
+const db = openDatabase(DB_PATH);
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS users (

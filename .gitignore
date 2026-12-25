@@ -3,9 +3,11 @@
 .env.*
 !.env.example
 
-# Dependências Node.js
+# Dependências Node.js & Build Vercel
 node_modules/
 npm-debug.log*
+dist/
+.vercel/
 
 # Base de Dados Local & Outbox de Desenvolvimento
 data/

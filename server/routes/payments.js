@@ -321,8 +321,8 @@ router.post('/deposit/create', requireAuth, requireVerifiedEmail, requireNotSelf
             });
         }
 
-        // Modo Sandbox de Desenvolvimento/Homologação (bloqueado em produção)
-        if (IS_PROD) {
+        // Modo Sandbox de Desenvolvimento/Homologação (ativo apenas quando PAYMENT_MODE === 'sandbox')
+        if (PAYMENT_MODE !== 'sandbox') {
             return res.status(503).json({ error: 'Gateway de pagamentos não configurada.' });
         }
 
@@ -374,10 +374,10 @@ router.post('/deposit/create', requireAuth, requireVerifiedEmail, requireNotSelf
     }
 });
 
-// Confirmar ordem Sandbox (apenas em ambiente não-produtivo e para o próprio titular)
+// Confirmar ordem Sandbox (apenas quando PAYMENT_MODE === 'sandbox' e para o próprio titular)
 router.post('/sandbox/confirm', requireAuth, requireVerifiedEmail, (req, res) => {
-    if (IS_PROD || PAYMENT_MODE !== 'sandbox') {
-        return res.status(403).json({ error: 'Simulador Sandbox desativado em modo Stripe Live / Produção.' });
+    if (PAYMENT_MODE !== 'sandbox') {
+        return res.status(403).json({ error: 'Simulador Sandbox desativado em modo Stripe Live.' });
     }
     const orderUid = String(req.body?.orderUid || '').trim();
     const order = db.prepare('SELECT * FROM payment_orders WHERE order_uid = ? AND user_id = ?').get(orderUid, req.user.id);

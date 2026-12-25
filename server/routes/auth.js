@@ -5,6 +5,7 @@ const express = require('express');
 const QRCode = require('qrcode');
 const {
     IS_PROD,
+    ALLOW_DEV_OUTBOX,
     SESSION_COOKIE_NAME,
     SESSION_TTL_MS,
     ADMIN_EMAIL,
@@ -1023,10 +1024,10 @@ router.post('/responsible-gaming', requireAuth, (req, res) => {
     });
 });
 
-// Caixa de Email Local APENAS em desenvolvimento/sandbox (para testar códigos sem servidor SMTP externo)
+// Caixa de Email Local quando SMTP externo não está configurado (desenvolvimento / homologação Vercel)
 router.get('/dev-outbox', (req, res) => {
-    if (IS_PROD) {
-        return res.status(404).json({ error: 'Não disponível em produção.' });
+    if (!ALLOW_DEV_OUTBOX) {
+        return res.status(404).json({ error: 'Não disponível quando SMTP de produção está ativo.' });
     }
     let targetUserId = req.user?.id || null;
     if (!targetUserId && req.query?.challengeToken) {

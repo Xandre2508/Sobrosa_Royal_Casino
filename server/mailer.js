@@ -1,7 +1,7 @@
 'use strict';
 
 const nodemailer = require('nodemailer');
-const { SMTP, APP_BASE_URL, IS_PROD } = require('./config');
+const { SMTP, APP_BASE_URL, ALLOW_DEV_OUTBOX } = require('./config');
 const { db } = require('./db');
 
 let transporter = null;
@@ -37,8 +37,8 @@ async function sendTransactionalEmail({ userId = null, to, subject, html, text }
             text
         });
         deliveryMode = 'smtp';
-    } else if (IS_PROD) {
-        throw new Error('[MAILER] SMTP não configurado em ambiente de produção.');
+    } else if (!ALLOW_DEV_OUTBOX) {
+        throw new Error('[MAILER] SMTP não configurado em ambiente de produção estrita.');
     }
 
     db.prepare(`
