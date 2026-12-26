@@ -21,13 +21,20 @@ const { generateTotpCode, sha256Hex } = require('../server/crypto-utils');
 class TestClient {
     constructor(baseUrl) {
         this.baseUrl = baseUrl;
-        this.cookie = '';
+        this.cookies = new Map();
         this.csrfToken = '';
+    }
+
+    get cookieHeader() {
+        return Array.from(this.cookies.entries())
+            .map(([k, v]) => `${k}=${v}`)
+            .join('; ');
     }
 
     async request(urlPath, { method = 'GET', body = undefined, headers = {}, skipCsrf = false } = {}) {
         const reqHeaders = { Accept: 'application/json', ...headers };
-        if (this.cookie) reqHeaders.Cookie = this.cookie;
+        const ch = this.cookieHeader;
+        if (ch) reqHeaders.Cookie = ch;
         if (body !== undefined) reqHeaders['Content-Type'] = 'application/json';
         if (!skipCsrf && !['GET', 'HEAD'].includes(method) && this.csrfToken) {
             reqHeaders['X-CSRF-Token'] = this.csrfToken;
@@ -43,10 +50,12 @@ class TestClient {
         const setCookie = res.headers.getSetCookie ? res.headers.getSetCookie() : [];
         for (const c of setCookie) {
             const pair = c.split(';')[0];
-            if (pair.endsWith('=')) {
-                this.cookie = '';
-            } else {
-                this.cookie = pair;
+            const eqIdx = pair.indexOf('=');
+            if (eqIdx > 0) {
+                const name = pair.slice(0, eqIdx);
+                const val = pair.slice(eqIdx + 1);
+                if (!val) this.cookies.delete(name);
+                else this.cookies.set(name, val);
             }
         }
 
@@ -468,4 +477,77 @@ test('5. Pagamentos Idempotentes, KYC (NIF Mod-11 / IBAN Mod-97), Jogos Server-A
         body: { action: 'approve', note: 'Transferência SEPA aprovada' }
     });
     assert.equal(approve.status, 200);
+});
+
+
+test('6. Regressão Vercel Serverless (@vercel/node req.cookies getter + Cold-Start Rehydration AES-256-GCM)', async () => {
+    process.env.ENABLE_VSTATE_TEST = '1';
+    const http = require('node:http');
+    const vercelHandler = require('../api/index');
+    const { db } = require('../server/db');
+
+    // Simular exatamente o wrapper @vercel/node que pré-define um getter req.cookies
+    const vercelSrv = http.createServer((req, res) => {
+        Object.defineProperty(req, 'cookies', {
+            get: () => ({}),
+            configurable: true
+        });
+        return vercelHandler(req, res);
+    });
+
+    await new Promise((resolve) => vercelSrv.listen(0, '127.0.0.1', resolve));
+    const vUrl = `http://127.0.0.1:${vercelSrv.address().port}`;
+
+    try {
+        const vClient = new TestClient(vUrl);
+        const reg = await vClient.request('/api/auth/register', {
+            method: 'POST',
+            body: {
+                name: 'Vercel Player',
+                email: 'vercel@sobrosaroyal.pt',
+                birthDate: '1994-03-10',
+                password: 'VercelPassword2026',
+                acceptedTerms: true
+            }
+        });
+        assert.equal(reg.status, 201, 'Registo no wrapper @vercel/node tem de devolver 201');
+        assert.ok(vClient.cookies.has('sobrosa_sid'), 'Cookie assinado sobrosa_sid emitido');
+        assert.ok(vClient.cookies.has('sobrosa_vstate'), 'Snapshot encriptado AES-256-GCM sobrosa_vstate emitido');
+
+        // Simular cold-start de nova instância Serverless (apagando o utilizador do /tmp SQLite)
+        db.prepare('DELETE FROM users WHERE email = ?').run('vercel@sobrosaroyal.pt');
+        assert.equal(db.prepare('SELECT id FROM users WHERE email = ?').get('vercel@sobrosaroyal.pt'), undefined);
+
+        // Pedido seguinte (/api/auth/me) deve rehidratar transparentemente a conta e sessão!
+        const meAfterColdStart = await vClient.request('/api/auth/me');
+        assert.equal(meAfterColdStart.status, 200);
+        assert.equal(meAfterColdStart.data.authenticated, true);
+        assert.equal(meAfterColdStart.data.user.email, 'vercel@sobrosaroyal.pt');
+
+        // Logout -> Cold-Start -> Novo Login também deve funcionar!
+        await vClient.request('/api/auth/logout', { method: 'POST' });
+        db.prepare('DELETE FROM users WHERE email = ?').run('vercel@sobrosaroyal.pt');
+
+        const loginAfterColdStart = await vClient.request('/api/auth/login', {
+            method: 'POST',
+            body: {
+                email: 'vercel@sobrosaroyal.pt',
+                password: 'VercelPassword2026'
+            }
+        });
+        assert.equal(loginAfterColdStart.status, 200);
+        assert.equal(loginAfterColdStart.data.user.email, 'vercel@sobrosaroyal.pt');
+
+        // Adulteração de 1 byte no cookie sobrosa_vstate tem de ser rejeitada pelo Auth Tag AES-256-GCM!
+        db.prepare('DELETE FROM users WHERE email = ?').run('vercel@sobrosaroyal.pt');
+        const origVstate = vClient.cookies.get('sobrosa_vstate');
+        const tampered = origVstate.slice(0, -4) + (origVstate.endsWith('AAAA') ? 'BBBB' : 'AAAA');
+        vClient.cookies.set('sobrosa_vstate', tampered);
+
+        const tamperedMe = await vClient.request('/api/auth/me');
+        assert.equal(tamperedMe.data.authenticated, false, 'Cookie adulterado rejeitado criptograficamente');
+    } finally {
+        process.env.ENABLE_VSTATE_TEST = '0';
+        await new Promise((resolve) => vercelSrv.close(resolve));
+    }
 });

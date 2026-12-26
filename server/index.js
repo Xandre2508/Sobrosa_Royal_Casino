@@ -47,10 +47,32 @@ app.post('/api/webhooks/stripe', express.raw({ type: 'application/json', limit: 
 // 3. Parsers Seguros com Limite Estrito de Payload (anti-DoS)
 app.use(express.json({ limit: '64kb' }));
 app.use(express.urlencoded({ extended: false, limit: '64kb' }));
+
+// CRÍTICO VERCEL SERVERLESS: @vercel/node injeta um getter req.cookies antes do Express,
+// o que fazia cookie-parser fazer "if (req.cookies) return next()" sem definir req.secret nem req.signedCookies!
+app.use((req, _res, next) => {
+    if (req.cookies && !req.signedCookies) {
+        try {
+            delete req.cookies;
+        } catch (_) {
+            // Ignorar se não configurável
+        }
+        if (req.cookies) {
+            Object.defineProperty(req, 'cookies', {
+                value: undefined,
+                writable: true,
+                configurable: true
+            });
+        }
+    }
+    next();
+});
 app.use(cookieParser(SESSION_SECRET));
 
-// 4. Resolução de Sessão + Rate Limit + Proteção CSRF em toda a API
-app.use('/api', apiRateLimiter, attachSession, requireCsrf);
+const { vercelStateSyncMiddleware } = require('./vercel-state');
+
+// 4. Resolução de Sessão + Rehidratação Serverless AES-256-GCM + Rate Limit + Proteção CSRF em toda a API
+app.use('/api', apiRateLimiter, vercelStateSyncMiddleware, attachSession, requireCsrf);
 
 // Healthcheck operacional
 app.get('/api/health', (req, res) => {
