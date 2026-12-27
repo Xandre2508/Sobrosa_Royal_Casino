@@ -1,6 +1,8 @@
-// Controlador do Painel de Administração & SIEM de Cibersegurança (Admin.html)
+// Controlador do Painel de Administração, Tesouraria MB WAY/IBAN & SIEM de Cibersegurança (Admin.html)
 (function () {
     'use strict';
+
+    let formHydrated = false;
 
     async function loadAdminDashboard() {
         const { apiFetch, formatEurFromCents, showToast } = window.SobrosaAPI;
@@ -18,7 +20,86 @@
             document.getElementById('admTotalDeposits').textContent = `€ ${formatEurFromCents(m.total_deposits_cents)}`;
             document.getElementById('admHouseGgr').textContent = `€ ${formatEurFromCents(m.houseGgrCents)}`;
 
-            // Levantamentos pendentes
+            // Estado Cloud Storage
+            const cloudBadge = document.getElementById('admCloudDbBadge');
+            const cloudNotice = document.getElementById('admCloudStorageNotice');
+            if (cloudBadge && res.cloudStorage) {
+                if (res.cloudStorage.connected) {
+                    cloudBadge.className = 'status-pill pill-ok';
+                    cloudBadge.textContent = `Cloud DB Ativa (${res.cloudStorage.provider.toUpperCase()})`;
+                    if (cloudNotice) cloudNotice.style.display = 'none';
+                } else if (res.cloudStorage.isVercel) {
+                    cloudBadge.className = 'status-pill pill-pending';
+                    cloudBadge.textContent = 'BD Efêmera (/tmp) — Ligue Vercel Storage';
+                    if (cloudNotice) cloudNotice.style.display = 'block';
+                } else {
+                    cloudBadge.className = 'status-pill pill-ok';
+                    cloudBadge.textContent = 'SQLite Persistente Local';
+                    if (cloudNotice) cloudNotice.style.display = 'none';
+                }
+            }
+
+            // Preencher formulário de configuração MB WAY / IBAN
+            if (res.paymentSettings && !formHydrated) {
+                const ps = res.paymentSettings;
+                document.getElementById('admMbwayInput').value = ps.mbwayPhone || '';
+                document.getElementById('admIbanInput').value = ps.iban || '';
+                document.getElementById('admHolderInput').value = ps.accountHolder || '';
+                document.getElementById('admBankInput').value = ps.bankName || '';
+                document.getElementById('admInstructionsInput').value = ps.instructions || '';
+                document.getElementById('admPaymentsEnabledCheck').checked = ps.enabled !== false;
+                formHydrated = true;
+            }
+
+            // 1. Depósitos MB WAY / Transferência Pendentes
+            const depCountBadge = document.getElementById('admPendingDepositsCount');
+            const pendingDeps = res.pendingDeposits || [];
+            if (depCountBadge) {
+                depCountBadge.textContent = `${pendingDeps.length} Pendente(s)`;
+                depCountBadge.className = `status-pill ${pendingDeps.length > 0 ? 'pill-pending' : 'pill-ok'}`;
+            }
+
+            const depBody = document.getElementById('admPendingDepositsBody');
+            if (depBody) {
+                depBody.innerHTML = '';
+                if (!pendingDeps.length) {
+                    depBody.innerHTML = '<tr><td colspan="6" style="color:#64748b;">Sem depósitos MB WAY ou Transferência pendentes de aprovação.</td></tr>';
+                } else {
+                    pendingDeps.forEach((d) => {
+                        const tr = document.createElement('tr');
+                        const methodLabel = d.payment_method === 'bank_transfer' ? 'TRANSFERÊNCIA IBAN' : 'MB WAY';
+                        const hasProof = d.status === 'pending_review';
+                        tr.innerHTML = `
+                            <td>${new Date(d.proof_submitted_at || d.created_at).toLocaleString('pt-PT')}</td>
+                            <td style="font-family:monospace; font-weight:800; color:var(--gold);" class="d-ref"></td>
+                            <td class="d-user"></td>
+                            <td class="d-sender"></td>
+                            <td class="d-amt" style="font-weight:800; color:#4ade80;"></td>
+                            <td>
+                                <span class="status-pill ${hasProof ? 'pill-ok' : 'pill-pending'}" style="margin-bottom:6px; display:inline-block;">
+                                    ${hasProof ? 'COMPROVATIVO ENVIADO' : 'AGUARDA ENVIO'}
+                                </span><br>
+                                <button type="button" class="btn btn-gold-sm" data-dep-action="approve" data-dep-uid="${d.order_uid}">
+                                    Confirmar & Creditar
+                                </button>
+                                <button type="button" class="btn btn-outline btn-sm" data-dep-action="reject" data-dep-uid="${d.order_uid}" style="margin-left:6px; color:#f87171;">
+                                    Rejeitar
+                                </button>
+                            </td>
+                        `;
+                        tr.querySelector('.d-ref').textContent = d.payment_reference || d.order_uid.slice(0, 12);
+                        tr.querySelector('.d-user').textContent = `${d.user_name} (${d.user_email})`;
+                        const senderDetail = d.sender_info
+                            ? `${methodLabel} — De: ${d.sender_info}${d.proof_reference ? ' [' + d.proof_reference + ']' : ''}`
+                            : `${methodLabel} (ainda não clicou em Confirmar Envio)`;
+                        tr.querySelector('.d-sender').textContent = senderDetail;
+                        tr.querySelector('.d-amt').textContent = `€${formatEurFromCents(d.amount_cents)}${d.promo_code ? ' + ' + d.promo_code : ''}`;
+                        depBody.appendChild(tr);
+                    });
+                }
+            }
+
+            // 2. Levantamentos SEPA Pendentes
             const wdBody = document.getElementById('admPendingWithdrawalsBody');
             wdBody.innerHTML = '';
             if (!res.pendingWithdrawals?.length) {
@@ -43,7 +124,7 @@
                 });
             }
 
-            // Utilizadores registados
+            // 3. Utilizadores registados
             const usrBody = document.getElementById('admUsersTableBody');
             usrBody.innerHTML = '';
             (res.recentUsers || []).forEach((u) => {
@@ -61,7 +142,7 @@
                 usrBody.appendChild(tr);
             });
 
-            // Registos SIEM / Audit Logs de Cibersegurança
+            // 4. Registos SIEM / Audit Logs
             const audBody = document.getElementById('admAuditLogsBody');
             audBody.innerHTML = '';
             (res.recentAudits || []).forEach((a) => {
@@ -97,22 +178,70 @@
 
         document.getElementById('refreshAdminBtn')?.addEventListener('click', loadAdminDashboard);
 
-        document.addEventListener('click', async (e) => {
-            const btn = e.target.closest('[data-wd-action]');
-            if (!btn) return;
-            const uid = btn.dataset.wdUid;
-            const action = btn.dataset.wdAction;
-            btn.disabled = true;
+        // Guardar dados MB WAY e IBAN do proprietário
+        document.getElementById('adminPaymentSettingsForm')?.addEventListener('submit', async (e) => {
+            e.preventDefault();
             try {
-                const res = await apiFetch(`/api/admin/withdrawals/${encodeURIComponent(uid)}/review`, {
+                const res = await apiFetch('/api/admin/payment-settings', {
                     method: 'POST',
-                    body: { action, note: action === 'approve' ? 'SEPA autorizado' : 'Recusado pela tesouraria' }
+                    body: {
+                        enabled: document.getElementById('admPaymentsEnabledCheck').checked,
+                        mbwayPhone: document.getElementById('admMbwayInput').value,
+                        iban: document.getElementById('admIbanInput').value,
+                        accountHolder: document.getElementById('admHolderInput').value,
+                        bankName: document.getElementById('admBankInput').value,
+                        instructions: document.getElementById('admInstructionsInput').value
+                    }
                 });
                 showToast(res.message, 'success');
                 loadAdminDashboard();
             } catch (err) {
-                btn.disabled = false;
                 showToast(err.message, 'error');
+            }
+        });
+
+        // Aprovar / Rejeitar Depósitos e Levantamentos
+        document.addEventListener('click', async (e) => {
+            const depBtn = e.target.closest('[data-dep-action]');
+            if (depBtn) {
+                const orderUid = depBtn.dataset.depUid;
+                const action = depBtn.dataset.depAction;
+                depBtn.disabled = true;
+                try {
+                    const res = await apiFetch(`/api/admin/deposits/${encodeURIComponent(orderUid)}/review`, {
+                        method: 'POST',
+                        body: {
+                            action,
+                            note: action === 'approve'
+                                ? 'Pagamento MB WAY / Transferência verificado e confirmado'
+                                : 'Transferência não rececionada'
+                        }
+                    });
+                    showToast(res.message, 'success');
+                    loadAdminDashboard();
+                } catch (err) {
+                    depBtn.disabled = false;
+                    showToast(err.message, 'error');
+                }
+                return;
+            }
+
+            const wdBtn = e.target.closest('[data-wd-action]');
+            if (wdBtn) {
+                const uid = wdBtn.dataset.wdUid;
+                const action = wdBtn.dataset.wdAction;
+                wdBtn.disabled = true;
+                try {
+                    const res = await apiFetch(`/api/admin/withdrawals/${encodeURIComponent(uid)}/review`, {
+                        method: 'POST',
+                        body: { action, note: action === 'approve' ? 'SEPA autorizado' : 'Recusado pela tesouraria' }
+                    });
+                    showToast(res.message, 'success');
+                    loadAdminDashboard();
+                } catch (err) {
+                    wdBtn.disabled = false;
+                    showToast(err.message, 'error');
+                }
             }
         });
     });

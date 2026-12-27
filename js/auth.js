@@ -51,15 +51,44 @@
                 sbxBox.style.display = 'none';
                 sbxBox.innerHTML = '';
             }
+            const errEl = document.getElementById('depositErrorMsg');
+            if (errEl) errEl.textContent = '';
+
             const submitBtn = document.getElementById('depositSubmitBtn');
-            if (submitBtn) submitBtn.style.display = 'inline-flex';
+            if (submitBtn) {
+                submitBtn.style.display = 'inline-flex';
+                submitBtn.innerHTML = state.paymentMode === 'manual'
+                    ? '<i class="fa-solid fa-qrcode"></i> Gerar Dados MB WAY / IBAN'
+                    : '<i class="fa-solid fa-lock"></i> Prosseguir Pagamento';
+            }
             pendingSandboxOrderUid = null;
+
+            const isManual = state.paymentMode === 'manual';
+            const cardsContainer = document.getElementById('depositMethodCards');
+            if (cardsContainer) {
+                cardsContainer.style.gridTemplateColumns = isManual ? 'repeat(2, 1fr)' : 'repeat(3, 1fr)';
+            }
+            const bankCard = document.querySelector('[data-method-card="bank_transfer"]');
+            const mbCard = document.querySelector('[data-method-card="multibanco"]');
+            const visaCard = document.querySelector('[data-method-card="card"]');
+            if (bankCard) bankCard.style.display = isManual ? 'flex' : 'none';
+            if (mbCard) mbCard.style.display = isManual ? 'none' : 'flex';
+            if (visaCard) visaCard.style.display = isManual ? 'none' : 'flex';
+
+            const mbwayRadio = document.querySelector('input[name="depositMethod"][value="mb_way"]');
+            if (mbwayRadio) {
+                mbwayRadio.checked = true;
+                document.querySelectorAll('.pay-method-option').forEach((l) => l.classList.remove('active'));
+                mbwayRadio.closest('.pay-method-option')?.classList.add('active');
+            }
 
             const sub = document.getElementById('depositModeSubtitle');
             if (sub) {
                 sub.textContent = state.paymentMode === 'stripe'
                     ? 'Checkout Oficial Stripe ativo (Cartão, MB WAY e Multibanco com encriptação PCI-DSS).'
-                    : 'Ambiente de Homologação Seguro (Sandbox ativo — simule Cartão, MB WAY ou Multibanco instantaneamente).';
+                    : state.paymentMode === 'manual'
+                        ? 'Envie o valor por MB WAY ou Transferência Bancária (IBAN) com a referência indicada. O saldo entra assim que o recebimento for confirmado!'
+                        : 'Ambiente de Homologação Seguro (Sandbox ativo).';
             }
             openOverlay('depositOverlay');
         }
@@ -252,6 +281,66 @@
                 amtBtn.classList.add('active');
                 const inp = document.getElementById('depositAmountInput');
                 if (inp) inp.value = amtBtn.getAttribute('data-deposit-amt');
+                return;
+            }
+
+            const copyBtn = e.target.closest('[data-copy-text]');
+            if (copyBtn) {
+                const textToCopy = copyBtn.getAttribute('data-copy-text') || '';
+                if (textToCopy && navigator.clipboard) {
+                    await navigator.clipboard.writeText(textToCopy);
+                    showToast(`Copiado: ${textToCopy}`, 'success');
+                }
+                return;
+            }
+
+            if (e.target.closest('#submitManualProofBtn') && pendingSandboxOrderUid) {
+                const btn = e.target.closest('#submitManualProofBtn');
+                const senderInput = document.getElementById('manualSenderInput');
+                const proofInput = document.getElementById('manualProofInput');
+                const errEl = document.getElementById('depositErrorMsg');
+                if (errEl) errEl.textContent = '';
+
+                const senderInfo = (senderInput?.value || '').trim();
+                const proofReference = (proofInput?.value || '').trim();
+                if (senderInfo.length < 3) {
+                    if (errEl) errEl.textContent = 'Indique o nº telemóvel MB WAY ou nome do titular que enviou a transferência.';
+                    senderInput?.focus();
+                    return;
+                }
+
+                btn.disabled = true;
+                try {
+                    const res = await apiFetch('/api/payments/manual/submit-proof', {
+                        method: 'POST',
+                        body: {
+                            orderUid: pendingSandboxOrderUid,
+                            senderInfo,
+                            proofReference
+                        }
+                    });
+                    setWalletMode('real');
+                    showToast(res.message, 'success');
+                    const sbxBox = document.getElementById('sandboxConfirmBox');
+                    if (sbxBox) {
+                        sbxBox.innerHTML = `
+                            <div style="text-align:center; padding:8px 0;">
+                                <i class="fa-solid fa-clock text-gold" style="font-size:2rem; margin-bottom:8px;"></i>
+                                <h4 style="color:#4ade80; margin-bottom:6px;">Pedido em Verificação (${window.SobrosaAPI.escapeHtml(res.paymentReference)})</h4>
+                                <p style="color:#cbd5e1; font-size:0.86rem; margin-bottom:12px;">
+                                    Assim que o administrador confirmar a entrada do valor no MB WAY / Banco, o saldo real fica imediatamente disponível.
+                                </p>
+                                <a href="InformacoesJogador.html#wallet" class="btn btn-outline btn-sm">Ver Estado na Minha Carteira</a>
+                            </div>
+                        `;
+                    }
+                    pendingSandboxOrderUid = null;
+                    document.dispatchEvent(new CustomEvent('sobrosa:wallet-updated'));
+                } catch (err) {
+                    if (errEl) errEl.textContent = err.message;
+                    else showToast(err.message, 'error');
+                    btn.disabled = false;
+                }
                 return;
             }
 
@@ -468,12 +557,69 @@
                     return;
                 }
 
-                // Apresentar detalhes Sandbox (MB WAY / Multibanco / Cartão 3DS) para confirmação imediata
                 pendingSandboxOrderUid = res.orderUid;
                 const sbxBox = document.getElementById('sandboxConfirmBox');
                 const submitBtn = document.getElementById('depositSubmitBtn');
                 if (submitBtn) submitBtn.style.display = 'none';
 
+                // Fluxo Real Direto (MB WAY ou Transferência Bancária IBAN com aprovação Admin)
+                if (res.provider === 'manual' && res.destination) {
+                    const esc = window.SobrosaAPI.escapeHtml;
+                    const dest = res.destination;
+                    const destRows = dest.type === 'mb_way'
+                        ? `
+                            <div>
+                                <span>Enviar MB WAY para:</span>
+                                <strong>${esc(dest.mbwayPhone)} <button type="button" class="btn btn-outline btn-sm" style="padding:2px 8px; margin-left:6px;" data-copy-text="${esc(dest.mbwayPhone)}">Copiar</button></strong>
+                            </div>
+                            <div><span>Titular:</span> <strong>${esc(dest.accountHolder)}</strong></div>
+                        `
+                        : `
+                            <div style="flex-direction:column; gap:4px;">
+                                <span>IBAN Destino (${esc(dest.bankName)}):</span>
+                                <strong style="font-family:monospace; font-size:0.85rem; word-break:break-all;">
+                                    ${esc(dest.iban)}
+                                    <button type="button" class="btn btn-outline btn-sm" style="padding:2px 8px; margin-left:6px;" data-copy-text="${esc(dest.ibanRaw)}">Copiar</button>
+                                </strong>
+                            </div>
+                            <div><span>Titular:</span> <strong>${esc(dest.accountHolder)}</strong></div>
+                        `;
+
+                    if (sbxBox) {
+                        sbxBox.style.display = 'block';
+                        sbxBox.innerHTML = `
+                            <h4 style="color:var(--gold); margin-bottom:6px;">
+                                <i class="fa-solid fa-money-bill-transfer"></i> Dados para Pagamento (€${esc(res.amountEur)})
+                            </h4>
+                            <p style="font-size:0.8rem; color:#cbd5e1; margin-bottom:8px;">${esc(dest.instructions || '')}</p>
+                            <div class="mb-ref-grid">
+                                ${destRows}
+                                <div><span>Montante Exato:</span> <strong class="text-gold">€${esc(res.amountEur)}</strong></div>
+                                <div>
+                                    <span>Descrição / Referência:</span>
+                                    <strong style="color:#4ade80; font-family:monospace;">
+                                        ${esc(res.paymentReference)}
+                                        <button type="button" class="btn btn-outline btn-sm" style="padding:2px 8px; margin-left:6px;" data-copy-text="${esc(res.paymentReference)}">Copiar</button>
+                                    </strong>
+                                </div>
+                            </div>
+                            <div class="form-group" style="margin-top:12px; margin-bottom:10px;">
+                                <label for="manualSenderInput">O seu Nº MB WAY ou Nome do Titular que enviou *</label>
+                                <input type="text" id="manualSenderInput" placeholder="${dest.type === 'mb_way' ? 'Ex: 912 345 678 (João Silva)' : 'Ex: João Manuel Silva'}">
+                            </div>
+                            <div class="form-group" style="margin-bottom:12px;">
+                                <label for="manualProofInput">Hora ou Nº Operação / Comprovativo (Opcional)</label>
+                                <input type="text" id="manualProofInput" placeholder="Ex: Enviado às 21:45 / ID SIBS">
+                            </div>
+                            <button type="button" class="btn btn-primary" id="submitManualProofBtn" style="width:100%; justify-content:center;">
+                                <i class="fa-solid fa-paper-plane"></i> Já Enviei €${esc(res.amountEur)} — Confirmar Envio
+                            </button>
+                        `;
+                    }
+                    return;
+                }
+
+                // Apresentar detalhes Sandbox (apenas em ambiente de testes automatizados)
                 let detailHtml = '';
                 if (res.paymentMethod === 'multibanco' && res.paymentInstructions) {
                     detailHtml = `

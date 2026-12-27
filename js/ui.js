@@ -195,20 +195,25 @@
                     <input type="number" id="depositAmountInput" value="50" min="10" max="10000" step="1" required>
                 </div>
 
-                <div class="form-group">
+                <div class="form-group" id="depositFieldsStep1">
                     <label>Método de Pagamento</label>
                     <div class="payment-method-cards" id="depositMethodCards">
-                        <label class="pay-method-option active">
+                        <label class="pay-method-option active" data-method-card="mb_way">
                             <input type="radio" name="depositMethod" value="mb_way" checked>
                             <i class="fa-solid fa-mobile-screen-button"></i>
                             <span>MB WAY</span>
                         </label>
-                        <label class="pay-method-option">
-                            <input type="radio" name="depositMethod" value="multibanco">
+                        <label class="pay-method-option" data-method-card="bank_transfer">
+                            <input type="radio" name="depositMethod" value="bank_transfer">
                             <i class="fa-solid fa-building-columns"></i>
+                            <span>Transferência IBAN</span>
+                        </label>
+                        <label class="pay-method-option" data-method-card="multibanco" style="display:none;">
+                            <input type="radio" name="depositMethod" value="multibanco">
+                            <i class="fa-solid fa-receipt"></i>
                             <span>Multibanco</span>
                         </label>
-                        <label class="pay-method-option">
+                        <label class="pay-method-option" data-method-card="card" style="display:none;">
                             <input type="radio" name="depositMethod" value="card">
                             <i class="fa-regular fa-credit-card"></i>
                             <span>Visa / MC</span>

@@ -141,6 +141,35 @@
                 }
             }
 
+            const depBody = document.getElementById('depOrdersHistoryTableBody');
+            if (depBody) {
+                depBody.innerHTML = '';
+                if (!res.depositOrders?.length) {
+                    depBody.innerHTML = '<tr><td colspan="5" style="color:#64748b;">Nenhum pedido de depósito submetido.</td></tr>';
+                } else {
+                    res.depositOrders.forEach((d) => {
+                        const tr = document.createElement('tr');
+                        const pillCls = d.status === 'completed' ? 'pill-ok' : d.status === 'rejected' ? 'pill-danger' : 'pill-pending';
+                        const statusLabel = d.status === 'completed'
+                            ? 'APROVADO & CREDITADO'
+                            : d.status === 'pending_review'
+                                ? 'EM VERIFICAÇÃO ADMIN'
+                                : d.status.toUpperCase();
+                        const methodLabel = d.payment_method === 'bank_transfer' ? 'TRANSFERÊNCIA IBAN' : d.payment_method.toUpperCase();
+                        tr.innerHTML = `
+                            <td>${new Date(d.created_at).toLocaleString('pt-PT')}</td>
+                            <td style="font-family:monospace; font-weight:700; color:var(--gold);" class="d-ref"></td>
+                            <td class="d-meth"></td>
+                            <td style="font-weight:700;">€${formatEurFromCents(d.amount_cents)}</td>
+                            <td><span class="status-pill ${pillCls}">${statusLabel}</span></td>
+                        `;
+                        tr.querySelector('.d-ref').textContent = d.payment_reference || d.order_uid.slice(0, 12);
+                        tr.querySelector('.d-meth').textContent = methodLabel;
+                        depBody.appendChild(tr);
+                    });
+                }
+            }
+
             const wdBody = document.getElementById('wdHistoryTableBody');
             if (wdBody) {
                 wdBody.innerHTML = '';

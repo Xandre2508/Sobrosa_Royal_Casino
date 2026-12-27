@@ -19,7 +19,6 @@ function resolveSecret(envName, minLength = 32) {
         throw new Error(`[FATAL SECURITY] Variável ${envName} ausente ou insegura em ambiente de produção.`);
     }
     if (IS_VERCEL) {
-        // Segredo determinístico por projeto no Vercel caso o utilizador ainda não tenha configurado Environment Variables no painel
         const seed = `${process.env.VERCEL_PROJECT_ID || 'sobrosa'}:${process.env.VERCEL_GIT_REPO_ID || 'royal'}:${envName}`;
         console.warn(`[VERCEL SECURITY NOTICE] Defina ${envName} nas Environment Variables do Vercel para segurança máxima em produção.`);
         return crypto.createHmac('sha256', 'sobrosa-vercel-fallback-key').update(seed).digest('hex');
@@ -36,15 +35,38 @@ const STRIPE_PUBLISHABLE_KEY = (process.env.STRIPE_PUBLISHABLE_KEY || '').trim()
 const STRIPE_WEBHOOK_SECRET = (process.env.STRIPE_WEBHOOK_SECRET || '').trim();
 
 const rawPaymentMode = (process.env.PAYMENT_MODE || 'auto').trim().toLowerCase();
-let PAYMENT_MODE = 'sandbox';
+let PAYMENT_MODE = 'manual';
 if (rawPaymentMode === 'stripe' || (rawPaymentMode === 'auto' && STRIPE_SECRET_KEY)) {
     if (!STRIPE_SECRET_KEY) {
         throw new Error('[FATAL PAYMENT] PAYMENT_MODE=stripe requer STRIPE_SECRET_KEY configurada.');
     }
     PAYMENT_MODE = 'stripe';
-} else if (STRICT_PROD_SECRETS && !STRIPE_SECRET_KEY) {
-    throw new Error('[FATAL PAYMENT] Produção estrita requer STRIPE_SECRET_KEY válida.');
+} else if (rawPaymentMode === 'sandbox') {
+    PAYMENT_MODE = 'sandbox';
+} else {
+    // Modo padrão sem Stripe: Recebimento Direto por MB WAY & Transferência Bancária (IBAN) com aprovação Admin
+    PAYMENT_MODE = 'manual';
 }
+
+const MERCHANT_DEFAULTS = {
+    enabled: true,
+    mbwayPhone: (process.env.MERCHANT_MBWAY_PHONE || '').trim(),
+    iban: (process.env.MERCHANT_IBAN || '').trim().toUpperCase().replace(/\s+/g, ''),
+    accountHolder: (process.env.MERCHANT_ACCOUNT_HOLDER || '').trim(),
+    bankName: (process.env.MERCHANT_BANK_NAME || '').trim(),
+    instructions: (
+        process.env.MERCHANT_INSTRUCTIONS ||
+        'Coloque obrigatoriamente o Código de Referência na descrição do envio MB WAY ou Transferência Imadiata.'
+    ).trim()
+};
+
+const CLOUD_STORAGE = {
+    postgresUrl: (process.env.DATABASE_URL || process.env.POSTGRES_URL || '').trim(),
+    redisUrl: (process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || '').trim(),
+    redisToken: (process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || '').trim(),
+    tursoUrl: (process.env.TURSO_DATABASE_URL || '').trim(),
+    tursoToken: (process.env.TURSO_AUTH_TOKEN || '').trim()
+};
 
 const SMTP_HOST = (process.env.SMTP_HOST || '').trim();
 const ALLOW_DEV_OUTBOX = !IS_PROD || (IS_VERCEL && !SMTP_HOST);
@@ -63,7 +85,7 @@ const VIP_TIERS = {
         minDepositedCents: 0,
         purchaseCostCents: 0,
         cashbackRate: 0.01,
-        maxWithdrawalCents: 250000 // €2,500
+        maxWithdrawalCents: 250000
     },
     PRATA: {
         id: 'PRATA',
@@ -134,6 +156,8 @@ module.exports = {
     SESSION_TTL_MS: 1000 * 60 * 60 * 24 * 7,
     ADMIN_EMAIL: (process.env.ADMIN_EMAIL || 'admin@sobrosaroyal.pt').trim().toLowerCase(),
     PAYMENT_MODE,
+    MERCHANT_DEFAULTS,
+    CLOUD_STORAGE,
     STRIPE_SECRET_KEY,
     STRIPE_PUBLISHABLE_KEY,
     STRIPE_WEBHOOK_SECRET,

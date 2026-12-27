@@ -69,10 +69,11 @@ app.use((req, _res, next) => {
 });
 app.use(cookieParser(SESSION_SECRET));
 
+const { cloudSyncMiddleware } = require('./cloud-sync');
 const { vercelStateSyncMiddleware } = require('./vercel-state');
 
-// 4. Resolução de Sessão + Rehidratação Serverless AES-256-GCM + Rate Limit + Proteção CSRF em toda a API
-app.use('/api', apiRateLimiter, vercelStateSyncMiddleware, attachSession, requireCsrf);
+// 4. Sincronização Cloud Multi-Jogador + Sessão + Rate Limit + Proteção CSRF em toda a API
+app.use('/api', apiRateLimiter, cloudSyncMiddleware, vercelStateSyncMiddleware, attachSession, requireCsrf);
 
 // Healthcheck operacional
 app.get('/api/health', (req, res) => {

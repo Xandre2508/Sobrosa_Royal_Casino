@@ -3,8 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="Painel Administrativo e Centro de Auditoria de Cibersegurança do Sobrosa Royal Casino.">
-    <title>Administração & SIEM — Sobrosa Royal Casino</title>
+    <meta name="description" content="Painel Administrativo, Tesouraria MB WAY/IBAN e Centro de Auditoria de Cibersegurança do Sobrosa Royal Casino.">
+    <title>Administração & Tesouraria — Sobrosa Royal Casino</title>
 
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" integrity="sha512-iecdLmaskl7CVkqkXNQ/ZH/XLlvWZOJyj7Yy7tcenmpD1ypASozpmT/E0iPtmFIB46ZmdtAc9eNBvH0H/ZpiBw==" crossorigin="anonymous" referrerpolicy="no-referrer">
     <link rel="stylesheet" href="css/Estilos.css">
@@ -15,8 +15,8 @@
         <div id="adminAccessDenied" class="panel-card" style="display:none; text-align:center; padding:60px 24px;">
             <i class="fa-solid fa-ban" style="font-size:3rem; color:#ef4444; margin-bottom:14px;"></i>
             <h1 style="font-size:1.7rem; margin-bottom:8px;">Acesso Restrito (RBAC)</h1>
-            <p style="color:var(--text-gray); max-width:480px; margin:0 auto 20px auto;">
-                Este painel exige sessão autenticada com privilégios de Administrador. Todas as tentativas não autorizadas são registadas no SIEM de auditoria.
+            <p style="color:var(--text-gray); max-width:520px; margin:0 auto 20px auto;">
+                Este painel exige sessão autenticada com privilégios de Administrador (registe/entre com o email definido em <code>ADMIN_EMAIL</code>, por defeito <code>admin@sobrosaroyal.pt</code>).
             </p>
             <a href="index.html" class="btn btn-outline">Voltar ao Início</a>
         </div>
@@ -24,12 +24,27 @@
         <div id="adminMainShell" style="display:none;">
             <div class="account-header-card">
                 <div>
-                    <span class="status-pill pill-ok"><i class="fa-solid fa-shield-halved"></i> OPERAÇÕES & TESOURARIA</span>
-                    <h1 style="font-size:2rem; font-weight:900; margin-top:6px;">Centro de Comando Administrativo</h1>
+                    <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+                        <span class="status-pill pill-ok"><i class="fa-solid fa-shield-halved"></i> OPERAÇÕES & TESOURARIA</span>
+                        <span id="admCloudDbBadge" class="status-pill pill-pending">Base de Dados...</span>
+                    </div>
+                    <h1 style="font-size:2rem; font-weight:900; margin-top:8px;">Centro de Comando Administrativo</h1>
                 </div>
                 <button type="button" class="btn btn-outline btn-sm" id="refreshAdminBtn">
                     <i class="fa-solid fa-rotate"></i> Atualizar Dados
                 </button>
+            </div>
+
+            <div id="admCloudStorageNotice" class="panel-card" style="display:none; margin-bottom:24px; border-color:rgba(251, 191, 36, 0.45);">
+                <h3 style="color:var(--gold);"><i class="fa-solid fa-database"></i> Ativar Base de Dados Multi-Jogador 24/7 no Vercel</h3>
+                <p style="color:#cbd5e1; font-size:0.88rem; margin-bottom:8px;">
+                    Para que todos os jogadores em diferentes telemóveis/PCs partilhem a mesma base de dados permanente consigo no Vercel:
+                </p>
+                <ol style="color:#94a3b8; font-size:0.84rem; padding-left:20px; line-height:1.7;">
+                    <li>Abra o projeto no painel do <strong>Vercel &gt; separador Storage &gt; Connect Store / Create Database</strong>.</li>
+                    <li>Escolha qualquer opção gratuita 1-click: <strong>Neon (Postgres)</strong>, <strong>Upstash (Redis / KV)</strong> ou <strong>Turso (SQLite)</strong> e clique em <strong>Connect to Project</strong>.</li>
+                    <li>Faça <strong>Redeploy</strong>: o servidor deteta automaticamente <code>DATABASE_URL</code> / <code>KV_REST_API_URL</code> / <code>TURSO_DATABASE_URL</code> e ativa a sincronização global 24/7!</li>
+                </ol>
             </div>
 
             <div class="account-kpi-row">
@@ -42,7 +57,7 @@
                     <span class="kpi-value" style="font-size:1.15rem;" id="admVerifiedUsers">0</span>
                 </div>
                 <div class="kpi-card">
-                    <span class="kpi-label">Volume Depósitos Reais</span>
+                    <span class="kpi-label">Volume Depósitos Confirmados</span>
                     <span class="kpi-value text-gold" id="admTotalDeposits">€ 0,00</span>
                 </div>
                 <div class="kpi-card">
@@ -51,15 +66,84 @@
                 </div>
             </div>
 
+            <!-- 1. FILA DE DEPÓSITOS MB WAY & TRANSFERÊNCIA PENDENTES -->
+            <div class="panel-card" style="margin-bottom:24px; border-color:rgba(74, 222, 128, 0.35);">
+                <h3>
+                    <i class="fa-solid fa-mobile-screen-button" style="color:#4ade80;"></i>
+                    Depósitos MB WAY / Transferência Pendentes de Confirmação
+                    <span id="admPendingDepositsCount" class="status-pill pill-pending" style="margin-left:auto;">0</span>
+                </h3>
+                <p style="color:var(--text-gray); font-size:0.84rem; margin-bottom:14px;">
+                    Confirme na sua App MB WAY ou no seu Banco se recebeu o valor com a referência indicada antes de clicar em <strong>Confirmar & Creditar</strong>.
+                </p>
+                <div class="data-table-wrap">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>Data</th>
+                                <th>Referência</th>
+                                <th>Jogador</th>
+                                <th>Método & Remetente</th>
+                                <th>Valor & Bónus</th>
+                                <th>Estado / Ação</th>
+                            </tr>
+                        </thead>
+                        <tbody id="admPendingDepositsBody"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- 2. CONFIGURAR OS MEUS DADOS DE RECEBIMENTO (MB WAY & IBAN) -->
             <div class="panel-card" style="margin-bottom:24px;">
-                <h3><i class="fa-solid fa-money-bill-transfer text-gold"></i> Levantamentos SEPA Pendentes de Aprovação</h3>
+                <h3><i class="fa-solid fa-gears text-gold"></i> Configurar Os Meus Dados de Recebimento (MB WAY & IBAN)</h3>
+                <p style="color:var(--text-gray); font-size:0.85rem; margin-bottom:16px;">
+                    Estes dados são mostrados aos jogadores quando clicam em <strong>+ Depositar</strong>. Pode também defini-los como variáveis no Vercel (<code>MERCHANT_MBWAY_PHONE</code>, <code>MERCHANT_IBAN</code>, <code>MERCHANT_ACCOUNT_HOLDER</code>).
+                </p>
+                <form id="adminPaymentSettingsForm">
+                    <div class="panel-grid-2">
+                        <div class="form-group">
+                            <label for="admMbwayInput">O Meu Nº Telemóvel MB WAY (ex.: +351 912 345 678)</label>
+                            <input type="tel" id="admMbwayInput" placeholder="+351 912 345 678">
+                        </div>
+                        <div class="form-group">
+                            <label for="admHolderInput">Nome do Titular da Conta (visível ao jogador) *</label>
+                            <input type="text" id="admHolderInput" placeholder="Ex: Alexandre Almeida" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="admIbanInput">O Meu IBAN Bancário para Transferências (PT50...)</label>
+                            <input type="text" id="admIbanInput" placeholder="PT50 0002 ...">
+                        </div>
+                        <div class="form-group">
+                            <label for="admBankInput">Nome do Banco (Opcional — ex.: ActivoBank / Millennium / Moey)</label>
+                            <input type="text" id="admBankInput" placeholder="Ex: ActivoBank (Transferência Imediata)">
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label for="admInstructionsInput">Instruções apresentadas no Modal de Depósito</label>
+                        <input type="text" id="admInstructionsInput" maxlength="240" placeholder="Coloque obrigatoriamente o Código de Referência na descrição do envio.">
+                    </div>
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+                        <label class="checkbox-row" style="margin-bottom:0;">
+                            <input type="checkbox" id="admPaymentsEnabledCheck" checked>
+                            <span>Aceitar novos pedidos de depósito direto (MB WAY / Transferência)</span>
+                        </label>
+                        <button type="submit" class="btn btn-primary btn-sm">
+                            <i class="fa-solid fa-floppy-disk"></i> Guardar Dados de Recebimento
+                        </button>
+                    </div>
+                </form>
+            </div>
+
+            <!-- 3. LEVANTAMENTOS SEPA PENDENTES -->
+            <div class="panel-card" style="margin-bottom:24px;">
+                <h3><i class="fa-solid fa-money-bill-transfer text-gold"></i> Levantamentos SEPA Solicitados pelos Jogadores</h3>
                 <div class="data-table-wrap">
                     <table class="data-table">
                         <thead>
                             <tr>
                                 <th>Data</th>
                                 <th>Titular / Email</th>
-                                <th>IBAN</th>
+                                <th>IBAN Destino</th>
                                 <th>Valor</th>
                                 <th>KYC</th>
                                 <th>Ação</th>

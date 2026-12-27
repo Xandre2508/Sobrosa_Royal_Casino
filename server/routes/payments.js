@@ -6,14 +6,14 @@ const Stripe = require('stripe');
 const {
     APP_BASE_URL,
     PAYMENT_MODE,
+    MERCHANT_DEFAULTS,
     STRIPE_SECRET_KEY,
     STRIPE_PUBLISHABLE_KEY,
     STRIPE_WEBHOOK_SECRET,
     VIP_TIERS,
-    PROMOTIONS,
-    IS_PROD
+    PROMOTIONS
 } = require('../config');
-const { db, withTransaction, logAudit, recordLedgerEntry } = require('../db');
+const { db, withTransaction, getSetting, logAudit, recordLedgerEntry, markMutated } = require('../db');
 const { decryptSecret, verifyTotpCode } = require('../crypto-utils');
 const {
     getClientIp,
@@ -28,6 +28,35 @@ const router = express.Router();
 const stripeClient = STRIPE_SECRET_KEY ? new Stripe(STRIPE_SECRET_KEY) : null;
 
 const VIP_ORDER = ['BRONZE', 'PRATA', 'OURO', 'DIAMANTE'];
+
+function getMerchantPaymentSettings() {
+    const saved = getSetting('merchant_payment_details', null) || {};
+    return {
+        enabled: saved.enabled !== undefined ? Boolean(saved.enabled) : MERCHANT_DEFAULTS.enabled,
+        mbwayPhone: String(saved.mbwayPhone ?? MERCHANT_DEFAULTS.mbwayPhone ?? '').trim(),
+        iban: String(saved.iban ?? MERCHANT_DEFAULTS.iban ?? '').trim().toUpperCase().replace(/\s+/g, ''),
+        accountHolder: String(saved.accountHolder ?? MERCHANT_DEFAULTS.accountHolder ?? '').trim(),
+        bankName: String(saved.bankName ?? MERCHANT_DEFAULTS.bankName ?? '').trim(),
+        instructions: String(saved.instructions ?? MERCHANT_DEFAULTS.instructions ?? '').trim()
+    };
+}
+
+function formatIbanDisplay(iban) {
+    return String(iban || '').replace(/(.{4})/g, '$1 ').trim();
+}
+
+function generateDepositReference() {
+    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    for (let attempt = 0; attempt < 10; attempt++) {
+        let code = 'SRC-';
+        for (let i = 0; i < 6; i++) {
+            code += alphabet[crypto.randomInt(0, alphabet.length)];
+        }
+        const exists = db.prepare('SELECT id FROM payment_orders WHERE payment_reference = ?').get(code);
+        if (!exists) return code;
+    }
+    return 'SRC-' + crypto.randomBytes(4).toString('hex').toUpperCase();
+}
 
 function computeAutoVipTier(currentTier, totalDepositedCents) {
     let bestIdx = VIP_ORDER.indexOf(currentTier);
@@ -44,11 +73,10 @@ function computeAutoVipTier(currentTier, totalDepositedCents) {
 }
 
 /**
- * Liquida uma ordem de depósito de forma 100% atómica e idempotente.
- * Mesmo que o webhook Stripe e o retorno do browser cheguem em simultâneo,
- * apenas a primeira execução credita o saldo (protegido por BEGIN IMMEDIATE + UNIQUE reference_id).
+ * Liquida uma ordem de depósito (Stripe, Sandbox ou Aprovação Manual Admin MB WAY/IBAN)
+ * de forma 100% atómica e idempotente.
  */
-function fulfillDepositOrder(orderUid, webhookEventId = null) {
+function fulfillDepositOrder(orderUid, webhookEventId = null, reviewerAdminId = null, adminNote = null) {
     return withTransaction(() => {
         const order = db.prepare('SELECT * FROM payment_orders WHERE order_uid = ?').get(orderUid);
         if (!order) {
@@ -58,7 +86,7 @@ function fulfillDepositOrder(orderUid, webhookEventId = null) {
             const existingUser = db.prepare('SELECT * FROM users WHERE id = ?').get(order.user_id);
             return { alreadyCompleted: true, order, user: existingUser };
         }
-        if (order.status !== 'pending') {
+        if (!['pending', 'awaiting_proof', 'pending_review'].includes(order.status)) {
             throw new Error(`Ordem ${orderUid} encontra-se num estado não processável (${order.status}).`);
         }
 
@@ -74,9 +102,27 @@ function fulfillDepositOrder(orderUid, webhookEventId = null) {
 
         db.prepare(`
             UPDATE payment_orders
-            SET status = 'completed', webhook_event_id = COALESCE(?, webhook_event_id), completed_at = ?
+            SET status = 'completed',
+                webhook_event_id = COALESCE(?, webhook_event_id),
+                reviewed_by = COALESCE(?, reviewed_by),
+                reviewed_at = CASE WHEN ? IS NOT NULL THEN ? ELSE reviewed_at END,
+                admin_note = COALESCE(?, admin_note),
+                completed_at = ?
             WHERE id = ?
-        `).run(webhookEventId, nowIso, order.id);
+        `).run(
+            webhookEventId,
+            reviewerAdminId,
+            reviewerAdminId,
+            nowIso,
+            adminNote,
+            nowIso,
+            order.id
+        );
+
+        const methodLabel = order.payment_method === 'bank_transfer'
+            ? 'TRANSFERÊNCIA BANCÁRIA IBAN'
+            : order.payment_method.toUpperCase();
+        const refSuffix = order.payment_reference ? ` [${order.payment_reference}]` : '';
 
         recordLedgerEntry({
             userId: user.id,
@@ -85,14 +131,17 @@ function fulfillDepositOrder(orderUid, webhookEventId = null) {
             amountCents: order.amount_cents,
             balanceAfterCents: newBalance,
             referenceId: `dep_${order.order_uid}`,
-            description: `Depósito (${order.payment_method.toUpperCase()}) via ${order.provider.toUpperCase()}`,
-            metadata: { orderUid: order.order_uid, providerSessionId: order.provider_session_id }
+            description: `Depósito Confirmado (${methodLabel})${refSuffix}`,
+            metadata: {
+                orderUid: order.order_uid,
+                provider: order.provider,
+                paymentReference: order.payment_reference || null
+            }
         });
 
         let bonusCreditedCents = 0;
         let wageringAddedCents = 0;
 
-        // Aplicar código promocional de depósito se elegível e ainda não utilizado pelo jogador
         if (order.promo_code && PROMOTIONS[order.promo_code]) {
             const promo = PROMOTIONS[order.promo_code];
             const alreadyUsed = db.prepare('SELECT id FROM user_promotions WHERE user_id = ? AND promo_code = ?').get(
@@ -148,9 +197,11 @@ function fulfillDepositOrder(orderUid, webhookEventId = null) {
             details: {
                 orderUid: order.order_uid,
                 provider: order.provider,
+                paymentReference: order.payment_reference || null,
                 amountCents: order.amount_cents,
                 bonusCreditedCents,
-                newVipTier
+                newVipTier,
+                reviewerAdminId
             }
         });
 
@@ -160,8 +211,20 @@ function fulfillDepositOrder(orderUid, webhookEventId = null) {
     });
 }
 
-// Configuração pública da gateway
+// Configuração pública da gateway / métodos de pagamento
 router.get('/config', (req, res) => {
+    const merchant = getMerchantPaymentSettings();
+    const supportedMethods = PAYMENT_MODE === 'manual'
+        ? [
+            { id: 'mb_way', label: 'MB WAY Direto', configured: Boolean(merchant.mbwayPhone) },
+            { id: 'bank_transfer', label: 'Transferência Bancária (IBAN)', configured: Boolean(merchant.iban) }
+        ]
+        : [
+            { id: 'mb_way', label: 'MB WAY (Pagamento Instantâneo)', configured: true },
+            { id: 'multibanco', label: 'Referência Multibanco', configured: true },
+            { id: 'card', label: 'Cartão Visa / Mastercard', configured: true }
+        ];
+
     return res.json({
         mode: PAYMENT_MODE,
         publishableKey: STRIPE_PUBLISHABLE_KEY || null,
@@ -169,23 +232,24 @@ router.get('/config', (req, res) => {
         minDepositEur: 10,
         maxDepositEur: 10000,
         minWithdrawalEur: 10,
-        supportedMethods: [
-            { id: 'card', label: 'Cartão Visa / Mastercard / Apple Pay' },
-            { id: 'mb_way', label: 'MB WAY (Pagamento Instantâneo)' },
-            { id: 'multibanco', label: 'Referência Multibanco' }
-        ],
+        merchantConfigured: {
+            enabled: merchant.enabled,
+            mb_way: Boolean(merchant.mbwayPhone),
+            bank_transfer: Boolean(merchant.iban)
+        },
+        supportedMethods,
         promotions: Object.values(PROMOTIONS)
     });
 });
 
-// Criar sessão de depósito (Stripe Checkout Real ou Sandbox Seguro)
+// Criar ordem de depósito (Manual MB WAY / Transferência IBAN, Stripe Checkout ou Sandbox)
 router.post('/deposit/create', requireAuth, requireVerifiedEmail, requireNotSelfExcluded, async (req, res) => {
     try {
         const amountEur = Number(req.body?.amountEur);
-        const paymentMethod = String(req.body?.paymentMethod || 'card').toLowerCase();
+        const paymentMethod = String(req.body?.paymentMethod || 'mb_way').toLowerCase();
         const promoCode = req.body?.promoCode ? String(req.body.promoCode).trim().toUpperCase() : null;
 
-        if (!['card', 'mb_way', 'multibanco'].includes(paymentMethod)) {
+        if (!['card', 'mb_way', 'multibanco', 'bank_transfer'].includes(paymentMethod)) {
             return res.status(400).json({ error: 'Método de pagamento não suportado.' });
         }
 
@@ -223,7 +287,7 @@ router.post('/deposit/create', requireAuth, requireVerifiedEmail, requireNotSelf
         const todaySum = db.prepare(`
             SELECT COALESCE(SUM(amount_cents), 0) AS total
             FROM payment_orders
-            WHERE user_id = ? AND status = 'completed' AND completed_at >= ?
+            WHERE user_id = ? AND status IN ('completed', 'pending_review') AND created_at >= ?
         `).get(req.user.id, startOfDayUtc.toISOString()).total;
 
         if (todaySum + amountCents > req.user.daily_deposit_limit_cents) {
@@ -243,6 +307,7 @@ router.post('/deposit/create', requireAuth, requireVerifiedEmail, requireNotSelf
                 orderUid: existingOrder.order_uid,
                 provider: existingOrder.provider,
                 status: existingOrder.status,
+                paymentReference: existingOrder.payment_reference,
                 checkoutUrl: existingOrder.checkout_url
             });
         }
@@ -250,6 +315,7 @@ router.post('/deposit/create', requireAuth, requireVerifiedEmail, requireNotSelf
         const orderUid = 'ord_' + crypto.randomUUID().replace(/-/g, '');
         const nowIso = new Date().toISOString();
 
+        // 1. MODO STRIPE CHECKOUT AUTOMÁTICO
         if (PAYMENT_MODE === 'stripe' && stripeClient) {
             const methodTypes = paymentMethod === 'mb_way'
                 ? ['card', 'mb_way']
@@ -303,6 +369,7 @@ router.post('/deposit/create', requireAuth, requireVerifiedEmail, requireNotSelf
                 session.url,
                 nowIso
             );
+            markMutated();
 
             logAudit({
                 userId: req.user.id,
@@ -321,7 +388,98 @@ router.post('/deposit/create', requireAuth, requireVerifiedEmail, requireNotSelf
             });
         }
 
-        // Modo Sandbox de Desenvolvimento/Homologação (ativo apenas quando PAYMENT_MODE === 'sandbox')
+        // 2. MODO PAGAMENTO DIRETO P2P (MB WAY & TRANSFERÊNCIA BANCÁRIA IBAN COM APROVAÇÃO ADMIN)
+        if (PAYMENT_MODE === 'manual') {
+            if (!['mb_way', 'bank_transfer'].includes(paymentMethod)) {
+                return res.status(400).json({ error: 'Selecione MB WAY ou Transferência Bancária (IBAN).' });
+            }
+
+            const merchant = getMerchantPaymentSettings();
+            if (!merchant.enabled) {
+                return res.status(503).json({ error: 'Os depósitos diretos estão temporariamente pausados pela administração.' });
+            }
+
+            if (paymentMethod === 'mb_way' && !merchant.mbwayPhone) {
+                const msg = req.user.role === 'admin'
+                    ? 'Configure primeiro o seu Nº Telemóvel MB WAY no Painel Admin (Admin.html) para aceitar pagamentos MB WAY.'
+                    : 'O pagamento por MB WAY está a ser configurado pela administração. Utilize Transferência Bancária ou aguarde.';
+                return res.status(503).json({ error: msg, code: 'MERCHANT_NOT_CONFIGURED' });
+            }
+
+            if (paymentMethod === 'bank_transfer' && !merchant.iban) {
+                const msg = req.user.role === 'admin'
+                    ? 'Configure primeiro o seu IBAN Bancário no Painel Admin (Admin.html) para aceitar Transferências.'
+                    : 'A Transferência Bancária IBAN está a ser configurada pela administração. Utilize MB WAY ou aguarde.';
+                return res.status(503).json({ error: msg, code: 'MERCHANT_NOT_CONFIGURED' });
+            }
+
+            // Anti-spam: máximo 3 pedidos manuais pendentes por jogador
+            const openCount = db.prepare(`
+                SELECT COUNT(*) AS cnt FROM payment_orders
+                WHERE user_id = ? AND provider = 'manual' AND status = 'pending_review'
+            `).get(req.user.id).cnt;
+
+            if (openCount >= 3) {
+                return res.status(429).json({
+                    error: 'Já possui 3 depósitos em verificação pela tesouraria. Aguarde a aprovação antes de abrir outro.'
+                });
+            }
+
+            const paymentReference = generateDepositReference();
+            db.prepare(`
+                INSERT INTO payment_orders (
+                    order_uid, user_id, provider, payment_method, payment_reference,
+                    amount_cents, promo_code, status, idempotency_key, created_at
+                ) VALUES (?, ?, 'manual', ?, ?, ?, ?, 'awaiting_proof', ?, ?)
+            `).run(
+                orderUid,
+                req.user.id,
+                paymentMethod,
+                paymentReference,
+                amountCents,
+                promoCode,
+                idempotencyKey,
+                nowIso
+            );
+            markMutated();
+
+            logAudit({
+                userId: req.user.id,
+                eventType: 'MANUAL_DEPOSIT_INITIATED',
+                severity: 'info',
+                ip: getClientIp(req),
+                userAgent: req.headers['user-agent'],
+                details: { orderUid, paymentReference, amountCents, paymentMethod, promoCode }
+            });
+
+            const destination = paymentMethod === 'mb_way'
+                ? {
+                    type: 'mb_way',
+                    mbwayPhone: merchant.mbwayPhone,
+                    accountHolder: merchant.accountHolder || 'Sobrosa Royal',
+                    instructions: merchant.instructions
+                }
+                : {
+                    type: 'bank_transfer',
+                    iban: formatIbanDisplay(merchant.iban),
+                    ibanRaw: merchant.iban,
+                    accountHolder: merchant.accountHolder || 'Sobrosa Royal',
+                    bankName: merchant.bankName || 'Transferência SEPA / Imediata',
+                    instructions: merchant.instructions
+                };
+
+            return res.status(201).json({
+                orderUid,
+                provider: 'manual',
+                status: 'awaiting_proof',
+                paymentReference,
+                amountEur: (amountCents / 100).toFixed(2),
+                paymentMethod,
+                destination
+            });
+        }
+
+        // 3. MODO SANDBOX DE TESTES AUTOMATIZADOS (apenas quando PAYMENT_MODE === 'sandbox')
         if (PAYMENT_MODE !== 'sandbox') {
             return res.status(503).json({ error: 'Gateway de pagamentos não configurada.' });
         }
@@ -343,6 +501,7 @@ router.post('/deposit/create', requireAuth, requireVerifiedEmail, requireNotSelf
             null,
             nowIso
         );
+        markMutated();
 
         logAudit({
             userId: req.user.id,
@@ -353,7 +512,6 @@ router.post('/deposit/create', requireAuth, requireVerifiedEmail, requireNotSelf
             details: { orderUid, amountCents, paymentMethod, promoCode }
         });
 
-        // Gerar dados simulados realistas para MB WAY / Multibanco / Cartão no modal de checkout
         const paymentInstructions = paymentMethod === 'multibanco'
             ? { entity: '21312', reference: String(Math.floor(100000000 + Math.random() * 899999999)).replace(/(\d{3})(\d{3})(\d{3})/, '$1 $2 $3'), amountEur: (amountCents / 100).toFixed(2) }
             : paymentMethod === 'mb_way'
@@ -374,10 +532,78 @@ router.post('/deposit/create', requireAuth, requireVerifiedEmail, requireNotSelf
     }
 });
 
-// Confirmar ordem Sandbox (apenas quando PAYMENT_MODE === 'sandbox' e para o próprio titular)
+// Submeter confirmação de envio pelo jogador (MB WAY Direto ou Transferência IBAN) -> fica pendente de aprovação Admin!
+router.post('/manual/submit-proof', requireAuth, requireVerifiedEmail, (req, res) => {
+    const orderUid = String(req.body?.orderUid || '').trim();
+    const senderInfo = String(req.body?.senderInfo || '').trim().replace(/\s+/g, ' ');
+    const proofReference = String(req.body?.proofReference || '').trim().replace(/\s+/g, ' ');
+
+    if (!orderUid) {
+        return res.status(400).json({ error: 'Identificador da ordem em falta.' });
+    }
+    if (senderInfo.length < 3 || senderInfo.length > 80 || /[<>]/.test(senderInfo)) {
+        return res.status(400).json({
+            error: 'Indique o nº de telemóvel MB WAY ou nome do titular bancário que enviou o pagamento (3 a 80 caracteres).'
+        });
+    }
+    if (proofReference.length > 80 || /[<>]/.test(proofReference)) {
+        return res.status(400).json({ error: 'Nota/ID de comprovativo inválido.' });
+    }
+
+    const order = db.prepare('SELECT * FROM payment_orders WHERE order_uid = ? AND user_id = ?').get(orderUid, req.user.id);
+    if (!order || order.provider !== 'manual') {
+        return res.status(404).json({ error: 'Pedido de depósito não encontrado.' });
+    }
+    if (order.status === 'completed') {
+        return res.json({ message: 'Este depósito já foi aprovado e creditado!', status: 'completed' });
+    }
+    if (order.status === 'pending_review') {
+        return res.json({
+            message: 'O seu comprovativo já está em análise pela administração.',
+            status: 'pending_review'
+        });
+    }
+    if (order.status !== 'awaiting_proof') {
+        return res.status(400).json({ error: `Esta ordem já não pode ser alterada (${order.status}).` });
+    }
+
+    const nowIso = new Date().toISOString();
+    db.prepare(`
+        UPDATE payment_orders
+        SET status = 'pending_review',
+            sender_info = ?,
+            proof_reference = ?,
+            proof_submitted_at = ?
+        WHERE id = ?
+    `).run(senderInfo, proofReference || null, nowIso, order.id);
+    markMutated();
+
+    logAudit({
+        userId: req.user.id,
+        eventType: 'MANUAL_DEPOSIT_PROOF_SUBMITTED',
+        severity: 'info',
+        ip: getClientIp(req),
+        userAgent: req.headers['user-agent'],
+        details: {
+            orderUid: order.order_uid,
+            paymentReference: order.payment_reference,
+            amountCents: order.amount_cents,
+            paymentMethod: order.payment_method,
+            senderInfo
+        }
+    });
+
+    return res.json({
+        status: 'pending_review',
+        paymentReference: order.payment_reference,
+        message: `Notificação recebida (${order.payment_reference})! Assim que a transferência de €${(order.amount_cents / 100).toFixed(2)} for confirmada no Painel Admin, o saldo entra automaticamente na sua conta.`
+    });
+});
+
+// Confirmar ordem Sandbox (apenas quando PAYMENT_MODE === 'sandbox')
 router.post('/sandbox/confirm', requireAuth, requireVerifiedEmail, (req, res) => {
     if (PAYMENT_MODE !== 'sandbox') {
-        return res.status(403).json({ error: 'Simulador Sandbox desativado em modo Stripe Live.' });
+        return res.status(403).json({ error: 'Simulador Sandbox desativado quando pagamentos reais estão ativos.' });
     }
     const orderUid = String(req.body?.orderUid || '').trim();
     const order = db.prepare('SELECT * FROM payment_orders WHERE order_uid = ? AND user_id = ?').get(orderUid, req.user.id);
@@ -457,7 +683,6 @@ router.post('/withdraw', requireAuth, requireVerifiedEmail, (req, res) => {
         });
     }
 
-    // Se TOTP estiver ativo, exigir código 2FA em tempo real (step-up authentication)
     if (req.user.totp_enabled) {
         const totpCode = String(req.body?.totpCode || '').trim();
         const secret = decryptSecret(req.user.totp_secret_enc);
@@ -547,13 +772,21 @@ router.post('/withdraw', requireAuth, requireVerifiedEmail, (req, res) => {
     }
 });
 
-// Histórico financeiro e recarga de carteira Demo isolada
+// Histórico financeiro (transações, depósitos submetidos e levantamentos)
 router.get('/history', requireAuth, (req, res) => {
     const transactions = db.prepare(`
         SELECT tx_uid, wallet, type, amount_cents, balance_after_cents, description, created_at
         FROM transactions
         WHERE user_id = ?
         ORDER BY id DESC LIMIT 50
+    `).all(req.user.id);
+
+    const depositOrders = db.prepare(`
+        SELECT order_uid, provider, payment_method, payment_reference, amount_cents,
+               promo_code, status, admin_note, created_at, proof_submitted_at, completed_at
+        FROM payment_orders
+        WHERE user_id = ? AND status != 'awaiting_proof'
+        ORDER BY id DESC LIMIT 20
     `).all(req.user.id);
 
     const withdrawals = db.prepare(`
@@ -566,7 +799,7 @@ router.get('/history', requireAuth, (req, res) => {
         iban: `${w.iban.slice(0, 4)}••••••••${w.iban.slice(-4)}`
     }));
 
-    return res.json({ transactions, withdrawals });
+    return res.json({ transactions, depositOrders, withdrawals });
 });
 
 router.post('/demo/reset', requireAuth, (req, res) => {
@@ -646,5 +879,6 @@ function stripeWebhookHandler(req, res) {
 module.exports = {
     router,
     stripeWebhookHandler,
-    fulfillDepositOrder
+    fulfillDepositOrder,
+    getMerchantPaymentSettings
 };
